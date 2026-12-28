@@ -105,7 +105,7 @@ class Claude:
         if not found and os.sep not in self.command and os.name == "posix":
             shell = os.environ.get("SHELL", "/bin/zsh")
             try:
-                told = subprocess.run([shell, "-lic", f"command -v {self.command}"], capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL)
+                told = subprocess.run([shell, "-lic", f"command -v {self.command}"], capture_output=True, encoding="utf-8", errors="replace", timeout=15, stdin=subprocess.DEVNULL)
                 found = next((l for l in reversed(told.stdout.split()) if os.access(l, os.X_OK) and os.path.isabs(l)), None)
             except (OSError, subprocess.SubprocessError):
                 pass
@@ -116,27 +116,47 @@ class Claude:
         if not program:
             raise PaintError("Claude Code is not installed. See https://code.claude.com/docs, then start 'claude' once to sign in.")
         servers = {"mcpServers": {"paintpilot": {"type": "http", "url": tools_at}}}
+        # The rules and the address go in files: Windows allows only a short command line. They are gone when the run ends.
+        told = tempfile.TemporaryDirectory(prefix="paintpilot-told-", ignore_cleanup_errors=True)
+        rules, tools = os.path.join(told.name, "rules.md"), os.path.join(told.name, "tools.json")
+        for path, text in ((rules, RULES + INSTRUCTIONS), (tools, json.dumps(servers))):
+            with open(path, "w", encoding="utf-8") as file:
+                file.write(text)
         arguments = [
             program, "-p", "--model", model, "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-            "--system-prompt", RULES + INSTRUCTIONS, "--setting-sources", "", "--mcp-config", json.dumps(servers), "--strict-mcp-config",
+            "--system-prompt-file", rules, "--setting-sources", "", "--mcp-config", tools, "--strict-mcp-config",
             "--tools", "", "--allowedTools", "mcp__paintpilot", "--disallowedTools", ",".join(f"mcp__paintpilot__{t}" for t in NOT_ALLOWED),
         ]
         if conversation:
             arguments += ["--resume", conversation]
-        errors = tempfile.TemporaryFile("w+")
+        errors = tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace")
         # An own empty folder: nothing of the user's other projects gets into the conversation.
         folder = os.path.join(tempfile.gettempdir(), "paintpilot-chat")
         os.makedirs(folder, exist_ok=True)
         # Claude Code may need the node that is installed next to it.
         around = {**os.environ, "PATH": os.path.dirname(program) + os.pathsep + os.environ.get("PATH", "")}
-        process = subprocess.Popen(arguments, cwd=folder, env=around, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors, text=True)
-        process.errors_file = errors
+        process = subprocess.Popen(arguments, cwd=folder, env=around, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors,
+                                   encoding="utf-8", errors="replace")
+        process.errors_file, process.told = errors, told
         try:
             process.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n")
             process.stdin.close()
-        except BrokenPipeError:
+        except OSError:
             pass  # it stopped at once; the reader reports why
         return process
+
+    @staticmethod
+    def stop(process: subprocess.Popen) -> None:
+        if os.name == "nt" and process.poll() is None:
+            # Claude Code can be behind a .cmd file there; ending only that leaves Claude Code itself painting on.
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True)
+        process.terminate()
+
+    @staticmethod
+    def tidy(process: subprocess.Popen) -> None:
+        """After a run: away with what was only there for that run."""
+        process.errors_file.close()
+        process.told.cleanup()
 
 
 class Chat:
@@ -293,7 +313,7 @@ class Chat:
         error = "" if result and not result.get("is_error") else f"{(result or {}).get('result') or (result or {}).get('errors') or ''} {self._why(process)}"
         if "No conversation found" in error and answer["state"] == "working" and not answer["steps"]:
             # Claude Code forgets old conversations. Tell a new one what was said.
-            process.errors_file.close()
+            self.agent.tidy(process)
             said = "\n".join(f"{'He' if m['who'] == 'you' else 'You'}: {m['text'][:400]}" for m in self.messages[-14:-2] if m["text"])
             content = [*content[:-1], {"type": "text", "text": f"[What you two said before, about this model:\n{said}]\n{content[-1]['text']}"}]
             with self.lock:
@@ -332,7 +352,7 @@ class Chat:
                 self.running, self.busy = None, False
                 self._seen()
             self._changed()
-        process.errors_file.close()
+        self.agent.tidy(process)
 
     def _read(self, process: subprocess.Popen, answer: dict) -> dict | None:
         """Follow one run of the agent to its end."""
@@ -375,7 +395,7 @@ class Chat:
                 if message.get("state") == "working":
                     message["state"], message["text"] = "stopped", "Stopped. What was painted so far is still there."
             self.notes.append("The user stopped you before you were ready with the last message.")
-            process.terminate()
+            self.agent.stop(process)
             self._changed()
             return {"stopped": True}
 

@@ -68,14 +68,14 @@ RECENT = library.FOLDER / "recent.json"
 def recent(add: str | None = None) -> list[str]:
     """The last projects that were opened, newest first."""
     try:
-        paths = [p for p in json.loads(RECENT.read_text()) if isinstance(p, str)]
+        paths = [p for p in json.loads(RECENT.read_text(encoding="utf-8")) if isinstance(p, str)]
     except (OSError, ValueError):
         paths = []
     if add:
         paths = [add, *(p for p in paths if p != add)][:8]
         try:
             RECENT.parent.mkdir(parents=True, exist_ok=True)
-            RECENT.write_text(json.dumps(paths))
+            RECENT.write_text(json.dumps(paths), encoding="utf-8")
         except OSError:
             pass  # only a convenience
     return [p for p in paths if os.path.exists(p)]

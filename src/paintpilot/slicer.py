@@ -36,7 +36,7 @@ def run(arguments: list[str], output: str, timeout: float) -> str:
         os.unlink(output)
     done = subprocess.run(
         [APP, "--datadir", SETTINGS, *arguments, "-o", output],
-        capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL,
+        capture_output=True, encoding="utf-8", errors="replace", timeout=timeout, stdin=subprocess.DEVNULL,
     )
     log = done.stdout + done.stderr
     if done.returncode or not os.path.exists(output):
