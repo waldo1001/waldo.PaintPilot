@@ -1,0 +1,136 @@
+import base64
+import io
+import json
+import sys
+
+import anyio
+import numpy as np
+import pytest
+from conftest import cube, write_project3
+from PIL import Image
+from starlette.testclient import TestClient
+
+from paintpilot import project3, web
+from paintpilot.session import Session
+
+BRIEF_TOOLS = {
+    "open_project", "list_palette", "define_mix", "render_view", "preview_smart_fill", "smart_fill", "bucket_fill",
+    "brush", "erase", "undo", "redo", "paint_stats", "save_project", "import_v2_paint",
+}
+
+
+def test_mcp_over_stdio_paints_a_project(tmp_path):
+    """The real server process, driven by a real MCP client."""
+    from mcp import ClientSession, StdioServerParameters, stdio_client
+
+    path = write_project3(tmp_path / "a.3mf", [cube(cells=4)])
+
+    async def drive():
+        server = StdioServerParameters(command=sys.executable, args=["-m", "paintpilot.cli", "mcp", "--no-web"])
+        async with stdio_client(server) as (read, write), ClientSession(read, write) as client:
+            await client.initialize()
+            tools = {t.name for t in (await client.list_tools()).tools}
+            assert BRIEF_TOOLS <= tools
+            assert {"find_half_painted", "show_parts", "fill_parts", "fill_parts_inside", "band_parts", "finish_unpainted", "look_around", "smooth_edges", "snap_to_parts", "find_patches"} <= tools
+
+            async def call(name, **arguments):
+                result = await client.call_tool(name, arguments)
+                return result, json.loads(result.content[0].text) if not result.is_error else result.content[0].text
+
+            refused, text = await call("render_view")
+            assert refused.is_error and "open_project" in text
+            _, info = await call("open_project", path=path)
+            assert len(info["palette"]) == 5
+            picture, view = await call("render_view", view="front")
+            image = Image.open(io.BytesIO(base64.b64decode(picture.content[1].data)))
+            assert image.size == (1000, 1000)
+            _, mix = await call("define_mix", parts=[{"toolhead": 1, "ratio": 1}, {"toolhead": 2, "ratio": 1}])
+            point = [{"x": 500, "y": 500}]
+            shown, preview = await call("preview_smart_fill", view=view["view"], points=point)
+            assert len(shown.content) == 2 and preview["changed_mm2"] == 400
+            _, done = await call("smart_fill", view=view["view"], thing="", points=point, color=mix["id"])
+            assert done["changed_mm2"] == 400
+            await call("brush", view=view["view"], points=point, color=5, radius_mm=3)
+            await call("undo")
+            wrong, text = await call("smart_fill", view=view["view"], thing="", points=point, color=77)
+            assert wrong.is_error and "palette" in text
+            await call("save_project")
+
+    anyio.run(drive)
+    saved = project3.read(path)
+    assert set(saved.parts[0].paint.values()) == {"3C"} and len(saved.parts[0].paint) == 32
+    assert saved.mixes[0]["id"] == 6
+
+
+@pytest.fixture
+def client(tmp_path):
+    session = Session()
+    session.open(write_project3(tmp_path / "a.3mf", [cube(cells=2)]))
+    c = TestClient(web.build(session), base_url="http://127.0.0.1:8737")
+    c.session = session
+    return c
+
+
+CAMERA = {"azimuth": 0, "elevation": 0, "target": [180, 180, 10], "scale": 20, "width": 640, "height": 480}
+
+
+def test_viewer_paints_through_the_same_operations(client):
+    before = client.get("/api/state").json()
+    answer = client.post("/api/op", json={"op": "smart_fill", "camera": CAMERA, "points": [[320, 240]], "color": 2})
+    assert answer.json()["changed_mm2"] == 400
+    after = client.get(f"/api/state?since={before['version']}").json()
+    assert after["log"][0]["active"] and after["stats"][1]["area_mm2"] == 400
+    assert client.get(f"/api/state?since={after['version']}").json()["same"]
+    client.post("/api/op", json={"op": "brush", "camera": CAMERA, "points": [[320, 240]], "color": 3, "radius": 3})
+    data = client.get("/api/paint").content
+    _, triangles, leaves, _ = np.frombuffer(data, "<u4", 4)
+    assert triangles == 48 and leaves > 10
+    assert len(data) == 16 + triangles * 2 + leaves * 38
+    assert len(client.get("/api/mesh").content) == 8 + 26 * 12 + 48 * 12
+    assert client.post("/api/op", json={"op": "undo"}).json()["left_to_undo"] == 1
+
+
+def test_viewer_explains_errors(client):
+    answer = client.post("/api/op", json={"op": "smart_fill", "camera": CAMERA, "points": [[1, 1]], "color": 2})
+    assert answer.status_code == 400 and "no model" in answer.json()["error"]
+
+
+def test_viewer_refuses_other_websites(client):
+    assert client.get("/api/state", headers={"host": "evil.example:8737"}).status_code == 403
+    body = json.dumps({"op": "undo"})
+    assert client.post("/api/op", content=body, headers={"origin": "https://evil.example", "content-type": "application/json"}).status_code == 403
+    assert client.post("/api/op", content=body, headers={"content-type": "text/plain"}).status_code == 403
+
+
+def test_pages_are_served(client):
+    assert "PaintPilot" in client.get("/").text
+    for file in ("app.js", "three/three.module.js", "three/three.core.js", "three/OrbitControls.js"):
+        assert client.get(f"/static/{file}").status_code == 200
+
+
+def test_viewer_is_not_cached_by_the_browser(client):
+    for path in ("/", "/static/app.js", "/api/state"):
+        assert client.get(path).headers["cache-control"] == "no-cache"
+
+
+def test_viewer_smart_fill_respects_the_reach(client):
+    camera = {"azimuth": 0, "elevation": 0, "target": [0, 0, 0], "scale": 1, "width": 100, "height": 100}
+    state = client.get("/api/state").json()
+    size = max(state["project"]["size_mm"])
+    mesh = np.frombuffer(client.get("/api/mesh").content[8:], "<f4", count=3 * int(np.frombuffer(client.get("/api/mesh").content[:4], "<u4")[0])).reshape(-1, 3)
+    camera["target"] = ((mesh.min(0) + mesh.max(0)) / 2).tolist()
+    camera["scale"] = 60 / size
+    body = {"op": "smart_fill", "camera": camera, "points": [[50, 50]], "color": 2, "angle": 90}
+    near = client.post("/api/op", json={**body, "max_distance": size / 8}).json()
+    client.post("/api/op", json={"op": "undo"})
+    far = client.post("/api/op", json={**body, "max_distance": 0}).json()
+    assert 0 < near["changed_mm2"] < far["changed_mm2"]
+
+
+def test_two_servers_get_two_ports():
+    first = web._socket(18737)
+    first.listen()
+    second = web._socket(first.getsockname()[1])
+    assert second.getsockname()[1] != first.getsockname()[1]
+    first.close()
+    second.close()

@@ -1,0 +1,11 @@
+name: An idea
+description: Something PaintPilot should do
+labels: [enhancement, needs-spec]
+body:
+  - type: textarea
+    id: want
+    attributes: { label: What do you want to do?, description: "The thing you want to reach, with an example of a model or a sentence in the chat" }
+    validations: { required: true }
+  - type: textarea
+    id: now
+    attributes: { label: How do you do it now, and what is annoying about it? }

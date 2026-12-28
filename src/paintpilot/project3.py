@@ -1,0 +1,267 @@
+"""The PrusaSlicer 3.0 project file. Everything that knows this format lives here.
+
+Tested against PrusaSlicer 3.0.0-beta1. The painter changes two things in a project made by
+PrusaSlicer: the multimaterial paint and the list of colour mixes. All other archive entries are
+copied byte for byte (still compressed).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import tempfile
+import xml.etree.ElementTree as ET
+import zipfile
+from dataclasses import dataclass, field
+
+import numpy as np
+import orjson
+
+from .modelxml import PAINT_ATTRIBUTE, local, matrix, parse_model
+
+TESTED_WITH = "PrusaSlicer-3.0.0-beta1"
+MODEL = "3D/3dmodel.model"
+PROJECT = "Metadata/PrusaSlicer3_project.json"
+FACETS = "Metadata/Slic3r_facets_annotation.json"
+PAINT_KEY = "mmSegmentationFacets"
+VERSION_KEY = "mmSegmentationFacetsVersion"
+MAX_PAINTING_VERSION = 2
+
+
+class ProjectError(ValueError):
+    """The file cannot be used, with a reason a person can act on."""
+
+
+@dataclass
+class Part:
+    volume_id: int  # object id in the 3MF, the "id" of the paint entry
+    object_id: int
+    name: str
+    vertices: np.ndarray
+    triangles: np.ndarray
+    matrix: np.ndarray  # mesh to world
+    paint: dict[int, str] = field(default_factory=dict)
+    extruder: int = 1  # prints everything that is not painted
+
+
+@dataclass
+class Project:
+    path: str
+    application: str
+    parts: list[Part]
+    colors: list[str]
+    filaments: list[str]
+    printer: str
+    mixes: list[dict]
+    warnings: list[str]
+
+
+def _path_attribute(element: ET.Element) -> str | None:
+    for key, value in element.attrib.items():
+        if local(key) == "path":
+            return value.lstrip("/")
+    return None
+
+
+def read(path: str) -> Project:
+    try:
+        archive = zipfile.ZipFile(path)
+    except zipfile.BadZipFile:
+        raise ProjectError(f"{path} is not a 3MF file") from None
+    warnings: list[str] = []
+    with archive:
+        names = set(archive.namelist())
+        if PROJECT not in names:
+            if "Metadata/Slic3r_PE.config" in names:
+                raise ProjectError(
+                    f"{path} is a PrusaSlicer 2.x project. Create a 3.0 project from its mesh "
+                    "(create_project) and use import_v2_paint to bring the paint over."
+                )
+            raise ProjectError(f"{path} is not a PrusaSlicer 3.0 project")
+        root, meshes = parse_model(archive.read(MODEL))
+        by_file = {MODEL: meshes}
+        project = json.loads(archive.read(PROJECT))
+        facets = orjson.loads(archive.read(FACETS)) if FACETS in names else []
+
+        application = next(
+            (m.text or "" for m in root if local(m.tag) == "metadata" and m.get("name") == "Application"), ""
+        )
+        if application != TESTED_WITH:
+            warnings.append(f"Saved by {application or 'an unknown program'}, tested with {TESTED_WITH}.")
+
+        def mesh_of(component: ET.Element):
+            file = _path_attribute(component) or MODEL
+            if file not in by_file:
+                by_file[file] = parse_model(archive.read(file))[1]
+            return by_file[file].get(int(component.get("objectid")))
+
+        objects = {int(o.get("id")): o for o in root.iter() if local(o.tag) == "object"}
+
+        def components(object_id: int) -> list[ET.Element]:
+            return [c for c in objects[object_id].iter() if local(c.tag) == "component"]
+
+        placed: dict[int, np.ndarray] = {}
+        for item in (i for i in root.iter() if local(i.tag) == "item"):
+            object_id = int(item.get("objectid"))
+            if object_id in placed:
+                warnings.append(f"Object {object_id} has more copies; they share the paint, one is shown.")
+            else:
+                placed[object_id] = matrix(item.get("transform"))
+
+        paint_by_id = {}
+        for entry in facets:
+            if PAINT_KEY not in entry:
+                continue
+            if entry.get(VERSION_KEY, 1) > MAX_PAINTING_VERSION:
+                raise ProjectError(f"Painting version {entry[VERSION_KEY]} is newer than this program knows")
+            paint_by_id[entry["id"]] = {f["triangle"]: f["dividing"] for f in entry[PAINT_KEY]}
+
+        parts = []
+        for description in project.get("objects", []):
+            object_id = description["id"]
+            if object_id not in placed:
+                continue
+            volumes = {v["id"]: v for v in description.get("volumes", [])}
+            object_extruder = description.get("object_settings", {}).get("extruder", 0)
+            for component in components(object_id):
+                volume_id = int(component.get("objectid"))
+                if volumes.get(volume_id, {}).get("type", "ModelPart") != "ModelPart":
+                    continue
+                world = placed[object_id] @ matrix(component.get("transform"))
+                mesh = None
+                for inner in components(volume_id):
+                    mesh = mesh_of(inner)
+                    world = world @ matrix(inner.get("transform"))
+                if mesh is None:
+                    mesh = meshes.get(volume_id)
+                if mesh is None:
+                    raise ProjectError(f"No mesh found for part {volume_id}")
+                own = volumes.get(volume_id, {}).get("volume_settings", {}).get("extruder", 0)
+                parts.append(
+                    Part(volume_id, object_id, objects[volume_id].get("name", f"part {volume_id}"),
+                         mesh.vertices, mesh.triangles, world, paint_by_id.get(volume_id, {}),
+                         own or object_extruder or 1)
+                )
+        if not parts:
+            raise ProjectError("The project has no model parts to paint")
+
+        containers = project.get("config_containers", [])
+        if not containers:
+            raise ProjectError("The project has no printer configuration")
+        if len(containers) > 1:
+            warnings.append("The project has more printers; toolheads and mixes of the first are used.")
+        first = containers[0]
+        configuration = first.get("configuration", {})
+        filament_colors = configuration.get("filament_settings", {}).get("filament_colour", [])
+        colors = [
+            c or (filament_colors[i] if i < len(filament_colors) else "") or "#808080"
+            for i, c in enumerate(configuration.get("project_settings", {}).get("extruder_colour", []))
+        ]
+        preset = first.get("preset", {})
+        return Project(
+            path=path,
+            application=application,
+            parts=parts,
+            colors=colors,
+            filaments=[m.get("name", "") for m in preset.get("materials", [])],
+            printer=preset.get("hw_config", {}).get("config_name", ""),
+            mixes=first.get("virtual_extruders", []),
+            warnings=warnings,
+        )
+
+
+def _facets_json(old: list[dict], paint: dict[int, tuple[dict[int, str], int]]) -> bytes:
+    """Paint file with the multimaterial lists replaced; supports, seams and fuzzy skin stay."""
+    entries = {e["id"]: {k: v for k, v in e.items() if k not in (PAINT_KEY, VERSION_KEY)} for e in old}
+    out = []
+    for volume_id in sorted(set(entries) | set(paint)):
+        rest = entries.get(volume_id, {"id": volume_id})
+        pieces = []
+        strings, version = paint.get(volume_id, ({}, 1))
+        if strings:
+            rows = ",\n".join(f'{{"triangle":{i},"dividing":"{strings[i]}"}}' for i in sorted(strings))
+            pieces.append(f'"{PAINT_KEY}":[\n{rows}\n],"{VERSION_KEY}":{version}')
+        pieces += [f"{json.dumps(k)}:{orjson.dumps(v).decode()}" for k, v in rest.items()]
+        if strings or len(rest) > 1:
+            out.append("{" + ",".join(pieces) + "}")
+    return ("[" + ",\n".join(out) + "]").encode() if out else b""
+
+
+def _copy_entry(source: zipfile.ZipFile, target: zipfile.ZipFile, info: zipfile.ZipInfo) -> None:
+    """Copy one archive member without recompressing it."""
+    handle = source.fp
+    handle.seek(info.header_offset)
+    header = handle.read(30)
+    skip = int.from_bytes(header[26:28], "little") + int.from_bytes(header[28:30], "little")
+    handle.seek(info.header_offset + 30 + skip)
+    new = zipfile.ZipInfo(info.filename, info.date_time)
+    new.compress_type, new.external_attr = info.compress_type, info.external_attr
+    new.CRC, new.compress_size, new.file_size = info.CRC, info.compress_size, info.file_size
+    out = target.fp
+    out.seek(target.start_dir)
+    new.header_offset = out.tell()
+    out.write(new.FileHeader())
+    left = info.compress_size
+    while left:
+        chunk = handle.read(min(left, 1 << 20))
+        if not chunk:
+            raise ProjectError("The project file is truncated")
+        out.write(chunk)
+        left -= len(chunk)
+    target.filelist.append(new)
+    target.NameToInfo[new.filename] = new
+    target.start_dir = out.tell()
+    target._didModify = True
+
+
+def write(
+    source: str,
+    target: str,
+    paint: dict[int, tuple[dict[int, str], int]],
+    mixes: list[dict] | None = None,
+    colors: list[str] | None = None,
+) -> None:
+    """Write ``source`` to ``target`` with new paint and, when given, new mixes or toolhead colours.
+
+    ``paint`` maps volume id to (string per triangle, painting version). The target is replaced
+    in one step, so a crash never leaves half a project.
+    """
+    folder = os.path.dirname(os.path.abspath(target))
+    handle, temporary = tempfile.mkstemp(suffix=".3mf", dir=folder)
+    os.close(handle)
+    try:
+        with zipfile.ZipFile(source) as old, zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED) as new:
+            names = set(old.namelist())
+            facets = orjson.loads(old.read(FACETS)) if FACETS in names else []
+            for info in old.infolist():
+                if info.filename == FACETS:
+                    continue
+                if info.filename == PROJECT and (mixes is not None or colors is not None):
+                    project = json.loads(old.read(PROJECT))
+                    container = project["config_containers"][0]
+                    if mixes is not None:
+                        container.pop("virtual_extruders", None)
+                    if mixes:
+                        container["virtual_extruders"] = mixes
+                    if colors is not None:
+                        container["configuration"]["project_settings"]["extruder_colour"] = colors
+                    new.writestr(PROJECT, json.dumps(project, indent=2, ensure_ascii=False))
+                    continue
+                if info.filename == MODEL:
+                    # PrusaSlicer 3 also writes the paint inline for 2.x readers. Drop that copy,
+                    # it would show the old paint there. 3.0 itself ignores it.
+                    model = old.read(MODEL)
+                    if b"mmu_segmentation=" in model:
+                        new.writestr(MODEL, PAINT_ATTRIBUTE.sub(b"", model), compresslevel=3)
+                        continue
+                _copy_entry(old, new, info)
+            data = _facets_json(facets, paint)
+            if data:
+                new.writestr(FACETS, data, compresslevel=5)
+        shutil.copymode(source, temporary)
+        os.replace(temporary, target)
+    except BaseException:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+        raise

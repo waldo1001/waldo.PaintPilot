@@ -1,0 +1,462 @@
+"""Viewer on localhost: shows the paint appear, paints by hand through the same operations, and holds the chat."""
+
+from __future__ import annotations
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+from pathlib import Path
+
+import numpy as np
+import uvicorn
+from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
+from starlette.requests import Request
+from starlette.responses import FileResponse, JSONResponse, Response
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
+
+from . import library, printers, slicer, strip, views_of_spots
+from .session import PaintError, Session
+from .view import Camera
+
+STATIC = Path(__file__).parent / "static"
+LOCAL = {"127.0.0.1", "localhost", "[::1]"}
+
+
+class OnlyLocal:
+    """Refuse requests that a website in the browser sends here (CSRF, DNS rebinding)."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            headers = {k.decode().lower(): v.decode("latin-1") for k, v in scope["headers"]}
+            host = headers.get("host", "")
+            origin = headers.get("origin")
+            wrong = host.rsplit(":", 1)[0] not in LOCAL or (origin and origin != f"http://{host}")
+            if not wrong and scope["method"] == "POST":
+                wrong = not headers.get("content-type", "").startswith("application/json")
+            if wrong:
+                await JSONResponse({"error": "only for this computer"}, 403)(scope, receive, send)
+                return
+
+        async def fresh(message):
+            # Without this the browser keeps showing the viewer of an older version.
+            if message["type"] == "http.response.start":
+                message["headers"] = [*message.get("headers", []), (b"cache-control", b"no-cache")]
+            await send(message)
+
+        await self.app(scope, receive, fresh)
+
+
+def camera_from(data: dict) -> Camera:
+    width, height, scale = int(data["width"]), int(data["height"]), float(data["scale"])
+    if not (0 < width <= 6000 and 0 < height <= 6000 and 0 < scale < 1e5):
+        raise PaintError("impossible camera")
+    return Camera(float(data["azimuth"]), float(data["elevation"]), tuple(float(v) for v in data["target"]), scale, width, height)
+
+
+RECENT = library.FOLDER / "recent.json"
+
+
+def recent(add: str | None = None) -> list[str]:
+    """The last projects that were opened, newest first."""
+    try:
+        paths = [p for p in json.loads(RECENT.read_text()) if isinstance(p, str)]
+    except (OSError, ValueError):
+        paths = []
+    if add:
+        paths = [add, *(p for p in paths if p != add)][:8]
+        try:
+            RECENT.parent.mkdir(parents=True, exist_ok=True)
+            RECENT.write_text(json.dumps(paths))
+        except OSError:
+            pass  # only a convenience
+    return [p for p in paths if os.path.exists(p)]
+
+
+def choose_file() -> str | None:
+    """The normal open window of macOS; a web page may not see where a file is."""
+    if sys.platform != "darwin":
+        raise PaintError("Type the full path of the project.")
+    script = 'tell application "System Events"\nactivate\nPOSIX path of (choose file with prompt "Open a model (STL, OBJ) or a PrusaSlicer 3.0 project" of type {"3mf", "public.3mf", "com.prusa3d.3mf", "stl", "obj", "public.standard-tesselated-geometry-format", "public.geometry-definition-format"})\nend tell'
+    done = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=600)
+    if done.returncode:
+        if "-128" in done.stderr:  # cancelled
+            return None
+        raise PaintError("The open window did not work. Type the full path of the project.")
+    return done.stdout.strip()
+
+
+def project_of(path: str, setup: dict | None) -> tuple[str | None, bool]:
+    """A model file has no place for paint, so it gets a project beside it, once. Opening the model again opens that project.
+    Nothing back: the user first has to say for which printer."""
+    path = os.path.abspath(os.path.expanduser(path))
+    stem, kind = os.path.splitext(path)
+    if kind.lower() not in (".stl", ".obj"):
+        return path, False
+    project = stem + "-painted.3mf"
+    if os.path.exists(project):
+        return project, False
+    if not os.path.exists(path):
+        raise PaintError(f"{path} does not exist")
+    if not os.path.getsize(path):
+        raise PaintError(f"{path} is empty. In Dropbox: make the file available offline first.")
+    if setup is None:
+        return None, False
+    printers.create(path, project, setup.get("printer"), setup.get("layer"), setup.get("filament"))
+    return project, True
+
+
+class PrintCheck:
+    """Slices a copy of the project in the background, unsaved paint included."""
+
+    def __init__(self, session: Session):
+        self.session, self.lock = session, threading.Lock()
+        self.busy, self.result, self.error, self.of = False, None, None, None
+
+    def state(self) -> dict:
+        return {"busy": self.busy, "result": self.result, "error": self.error, "old": self.of != (self.session.opened, self.session.version)}
+
+    def start(self) -> dict:
+        with self.lock:
+            if self.busy:
+                return self.state()
+            self.session._need_project()
+            self.busy, self.error, self.result = True, None, None
+        threading.Thread(target=self._run, daemon=True).start()
+        return self.state()
+
+    def _run(self) -> None:
+        try:
+            with tempfile.TemporaryDirectory() as folder:
+                copy = os.path.join(folder, "check.3mf")
+                with self.session.lock:
+                    self.of = (self.session.opened, self.session.version)
+                    self.session.write_copy(copy)
+                self.result = slicer.print_report(copy)
+        except Exception as error:  # shown to the user
+            self.error = str(error) or type(error).__name__
+        finally:
+            self.busy = False
+
+
+def build(session: Session, chat=None, keeper=None) -> Starlette:
+    printing = PrintCheck(session)
+
+    def state() -> dict:
+        with session.lock:
+            if session.project is None:
+                return {"version": session.version, "project": None, "chat": chat is not None, "recent": recent()}
+            info = session.info()
+            last = next(reversed(session.cameras.values()), None) if session.cameras else None
+            return {
+                "version": session.version,
+                "project": {k: info[k] for k in ("path", "printer", "size_mm", "parts", "warnings")},
+                "mesh": f"{info['path']}:{session.opened}",
+                "palette": info["palette"],
+                "log": session.log(),
+                "chat": chat is not None,
+                "names": sorted(session.names),
+                "variations": [{"name": v["name"], "colors": sorted({e["color"] for e in v["palette"]} - {e["color"] for e in session.palette.entries()})}
+                               for v in session.open_variations()],
+                "unsaved": session.unsaved(),
+                "stats": session.stats()["colors"],
+                "camera": None if last is None else {
+                    "azimuth": last.azimuth, "elevation": last.elevation, "target": last.target,
+                    "scale": last.scale, "width": last.width, "height": last.height,
+                },
+            }
+
+    cache: dict = {"version": None, "state": None}
+
+    async def get_state(request: Request):
+        if request.query_params.get("since") == str(session.version) and session.project:
+            return JSONResponse({"version": session.version, "same": True})
+        if cache["version"] != session.version or session.project is None:
+            cache["state"] = await run_in_threadpool(state)
+            cache["version"] = cache["state"]["version"]
+        return JSONResponse(cache["state"])
+
+    def mesh_bytes() -> bytes:
+        with session.lock:
+            session._need_project()
+            head = np.array([len(session.mesh.vertices), len(session.mesh.triangles)], "<u4")
+            return b"".join([head.tobytes(), session.mesh.vertices.astype("<f4").tobytes(), session.mesh.triangles.astype("<u4").tobytes()])
+
+    def packed(states, leaves) -> bytes:
+        head = np.array([session.version, len(states), len(leaves.root), 0], "<u4")
+        pad = b"\0" * (-2 * len(states) % 4)
+        return b"".join([head.tobytes(), states.astype("<i2").tobytes(), pad,
+                         leaves.corners.astype("<f4").tobytes(), leaves.state.astype("<i2").tobytes()])
+
+    def paint_bytes() -> bytes:
+        with session.lock:
+            session._need_project()
+            return packed(session.paint.states, session.paint.leaves())
+
+    def old_paint(since: str) -> Response:
+        """The paint as it was when the file was opened, or before a message, with the colours of that moment."""
+        with session.lock:
+            session._need_project()
+            moment = session.as_opened
+        if since != "open":
+            if chat is None:
+                raise PaintError("There is no chat here.")
+            moment = chat.before(int(since))
+        with session.lock:
+            states, leaves, palette = session.as_it_was(**moment)
+            colors = json.dumps({e["id"]: e["color"] for e in palette})
+            return Response(packed(states, leaves), media_type="application/octet-stream", headers={"x-colors": colors, "x-operation": str(moment["operation"])})
+
+    def variation(number: int) -> Response:
+        with session.lock:
+            ready = session.open_variations()
+            if not 0 <= number < len(ready):
+                raise PaintError("That variation is not there any more.")
+            one = ready[number]
+            colors = json.dumps({e["id"]: e["color"] for e in one["palette"]})
+            return Response(packed(one["states"], one["leaves"]), media_type="application/octet-stream", headers={"x-colors": colors})
+
+    async def get_mesh(_):
+        return Response(await run_in_threadpool(mesh_bytes), media_type="application/octet-stream")
+
+    async def get_paint(request: Request):
+        since, number = (request.query_params.get(k) for k in ("before", "variation"))
+        if since is not None or number is not None:
+            try:
+                return await run_in_threadpool(old_paint, since) if since is not None else await run_in_threadpool(variation, int(number))
+            except ValueError as error:
+                return JSONResponse({"error": str(error)}, 400)
+        return Response(await run_in_threadpool(paint_bytes), media_type="application/octet-stream")
+
+    def operate(body: dict) -> dict:
+        name = body.get("op")
+        if name == "open":
+            if session.unsaved() and not body.get("leave"):
+                raise PaintError("There is paint that is not saved.")
+            path, made = project_of(body["path"], body.get("setup"))
+            if path is None:
+                return {"choose_printer": body["path"], **printers.options()}
+            if chat is not None and chat.busy:
+                chat.stop()
+            out = keeper.open(path) if keeper else session.open(path)
+            recent(out["path"])
+            return {**out, "made": made}
+        if name in ("pick_variation", "drop_variations"):
+            out = session.pick_variation(int(body["number"])) if name == "pick_variation" else session.drop_variations()
+            if chat is not None:
+                chat.picked(out["picked"])
+            return out
+        if name == "colour_test":
+            made = strip.make(session)
+            trouble = _shown(made["file"])
+            return {**made, "opened": not trouble, "trouble": trouble}
+        if name == "printer_options":
+            return printers.options(body["printer"])
+        if name == "library":
+            return {"filaments": library.filaments(), "looks": library.looks()}
+        if name in ("add_filament", "remove_filament"):
+            rows = library.add_filament(body["name"], body["color"]) if name == "add_filament" else library.remove_filament(body["name"])
+            return {"filaments": rows}
+        if name in ("save_look", "remove_look"):
+            return {"looks": library.save_look(session, body["name"]) if name == "save_look" else library.remove_look(body["name"])}
+        with session.lock:
+            if name == "thin_details":
+                return session.thin_details()
+            if name == "change_thin_details":
+                return session.change_thin_details(bool(body.get("widen")))
+            if name == "fix_doubts":
+                return session.fix_doubts(list(body["doubts"])[:50])
+            if name == "forget_name":
+                return session.name_thing(body["name"], "medium", [])
+            if name in ("smart_fill", "bucket_fill", "brush", "lasso"):
+                session._need_project()
+                view = "web"
+                session.cameras[view] = camera_from(body["camera"])
+                session.styles[view] = "paint"
+                session.frames.pop(view, None)
+                try:
+                    points = [(float(p[0]), float(p[1])) for p in body["points"]]
+                    color = int(body["color"])
+                    over = body.get("only_over")
+                    if name == "smart_fill":
+                        return session.smart_fill(view, points, color, float(body.get("angle", 30)), float(body.get("max_distance", 0)), over)
+                    if name == "bucket_fill":
+                        return session.bucket_fill(view, *points[0], color)
+                    if name == "lasso":
+                        return session.lasso(view, points, color, over)
+                    return session.brush(view, points, color, float(body.get("radius", 1)), body.get("shape", "sphere"), over)
+                finally:
+                    session.cameras.pop(view, None)
+                    session.frames.pop(view, None)
+            if name == "undo":
+                return session.undo()
+            if name == "redo":
+                return session.redo()
+            if name == "save":
+                return session.save(body.get("path") or None)
+            if name == "match_color":
+                return session.match_color(body["color"], 6)
+            if name == "set_toolhead_color":
+                return session.set_toolhead_color(int(body["toolhead"]), body["color"])
+            if name == "mark":
+                return views_of_spots.mark(session, camera_from(body["camera"]), *(float(v) for v in body["points"][0]))
+            if name == "define_mix":
+                return session.define_mix([(int(t), float(r)) for t, r in body["parts"]])
+            raise PaintError(f"unknown operation {name!r}")
+
+    def _shown(path: str) -> str:
+        """Open it in PrusaSlicer; what went wrong, or nothing."""
+        try:
+            slicer.show(path)
+            return ""
+        except (slicer.SlicerError, subprocess.SubprocessError) as error:
+            return str(error)
+
+    async def post_op(request: Request):
+        try:
+            return JSONResponse(await run_in_threadpool(operate, await request.json()))
+        except (ValueError, KeyError, TypeError, OSError, MemoryError, slicer.SlicerError) as error:
+            return JSONResponse({"error": str(error) or type(error).__name__}, 400)
+
+    async def answer(work, *arguments):
+        try:
+            return JSONResponse(await run_in_threadpool(work, *arguments))
+        except (ValueError, KeyError, TypeError, OSError, MemoryError, subprocess.SubprocessError) as error:
+            return JSONResponse({"error": str(error) or type(error).__name__}, 400)
+
+    async def get_chat(_):
+        return JSONResponse(chat.state())
+
+    def talk(body: dict) -> dict:
+        name = body.get("do")
+        if name == "send":
+            camera = camera_from(body["camera"]) if body.get("camera") else None
+            return chat.send(str(body.get("text", "")), list(body.get("spots", []))[:8], camera, body.get("model"),
+                             [str(p) for p in body.get("pictures", [])], body.get("look"))
+        if name == "stop":
+            return chat.stop()
+        if name == "doubts":
+            return chat.look_at(int(body["message"]), [int(i) for i in body["which"]], bool(body["fix"]))
+        if name == "back":
+            return chat.back(int(body["message"]))
+        raise PaintError(f"unknown request {name!r}")
+
+    async def post_chat(request: Request):
+        return await answer(talk, await request.json())
+
+    async def post_choose(_):
+        return await answer(lambda: {"path": choose_file()})
+
+    opening = threading.Lock()
+
+    def in_slicer() -> dict:
+        """PrusaSlicer reads the file, so what is new goes into the file first."""
+        if not opening.acquire(blocking=False):
+            raise PaintError("PrusaSlicer is being opened already.")
+        try:
+            with session.lock:
+                session._need_project()
+                saved = session.save() if session.unsaved() else None
+                path = session.project.path
+            try:
+                return {**slicer.show(path), "saved": bool(saved)}
+            except (slicer.SlicerError, subprocess.SubprocessError) as error:
+                raise PaintError(("The paint is saved. " if saved else "") + str(error)) from error
+        finally:
+            opening.release()
+
+    async def get_print(_):
+        return JSONResponse(printing.state())
+
+    async def post_print(_):
+        return await answer(printing.start)
+
+    async def post_slicer(_):
+        return await answer(in_slicer)
+
+    async def missing(_, error):
+        return JSONResponse({"error": str(error)}, 400)
+
+    talking, lifespan = [], None
+    if chat is not None:
+        from . import mcp_server
+
+        # The agent paints in this very process, over MCP on the same local address.
+        tools = mcp_server.build(session).streamable_http_app(stateless_http=True, json_response=True)
+        lifespan = lambda _: tools.router.lifespan_context(tools)  # noqa: E731
+        talking = [Route("/api/chat", get_chat), Route("/api/chat", post_chat, methods=["POST"]), *tools.routes]
+
+    app = Starlette(
+        lifespan=lifespan,
+        routes=[
+            *talking,
+            Route("/api/choose", post_choose, methods=["POST"]),
+            Route("/api/print", get_print),
+            Route("/api/print", post_print, methods=["POST"]),
+            Route("/api/slicer", post_slicer, methods=["POST"]),
+            Route("/", lambda _: FileResponse(STATIC / "index.html")),
+            Route("/api/state", get_state),
+            Route("/api/mesh", get_mesh),
+            Route("/api/paint", get_paint),
+            Route("/api/op", post_op, methods=["POST"]),
+            Mount("/static", StaticFiles(directory=STATIC)),
+        ],
+        exception_handlers={PaintError: missing},
+    )
+    app.add_middleware(OnlyLocal)
+    return app
+
+
+def _socket(port: int) -> socket.socket:
+    """The wanted port, or the next free one."""
+    for number in [*range(port, port + 20), 0]:
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        if os.name == "posix":  # keep the same address after a restart; on Windows this would allow two servers
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind(("127.0.0.1", number))
+            return s
+        except OSError:
+            s.close()
+    raise OSError("no free port")
+
+
+def _server(session: Session, chat=None, keeper=None) -> uvicorn.Server:
+    return uvicorn.Server(uvicorn.Config(build(session, chat, keeper), log_level="warning", access_log=False, timeout_graceful_shutdown=2))
+
+
+def serve(session: Session, port: int, chat=None, show: bool = False, keeper=None) -> None:
+    s = _socket(port)
+    address = f"http://127.0.0.1:{s.getsockname()[1]}/"
+    print(f"PaintPilot{'' if chat else ' viewer'}: {address}", flush=True)
+    if chat is not None:
+        chat.tools_at = address + "mcp"
+    if show:
+        import webbrowser
+
+        threading.Timer(1.0, webbrowser.open, [address]).start()
+    try:
+        _server(session, chat, keeper).run(sockets=[s])
+    finally:
+        if chat is not None:
+            chat.stop()
+        if keeper is not None:
+            keeper.end()
+
+
+def start(session: Session, port: int) -> str:
+    """Run beside the MCP server, in a thread that ends with the process."""
+    s = _socket(port)
+    server = _server(session)
+    server.install_signal_handlers = lambda: None
+    threading.Thread(target=server.run, kwargs={"sockets": [s]}, daemon=True).start()
+    session.viewer = f"http://127.0.0.1:{s.getsockname()[1]}/"
+    return session.viewer

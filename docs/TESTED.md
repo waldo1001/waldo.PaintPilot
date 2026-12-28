@@ -1,0 +1,21 @@
+# What was tested, and what was not
+
+Tested with **PrusaSlicer 3.0.0-beta1 on macOS** (Apple silicon). Times are from that computer.
+
+| What | Result |
+|---|---|
+| Reading and writing a project | The paint of real projects with up to 2 million triangles comes back exactly |
+| Slicing painted, mixed projects | Works for XL 2T, XL+ 5T, CORE One INDX 8T, MK4S MMU3 and CORE One L MMU3 (a small cube) |
+| **Printing** | **Nothing was printed yet.** Colours on the screen are PrusaSlicer's prediction |
+| Opening an STL of 57 MB | 15 s |
+| A whole figure of 2 million triangles painted by the AI in the look of an earlier one | 6 min, 84 steps; some stray specks were left |
+| "Can you streak the coat with the dark colors" | 73 s, streaks along the folds. They also covered other clothes in the same colour |
+| Recognising parts, against 28 models painted by hand, one colour per part | 74 to 81% of the paint right with 300 parts, 87 to 91% with 1000. Models with colours that do not follow the shape do worse |
+| Windows and Linux | The automatic tests run there. Nobody has used it there yet |
+
+## Known limits
+
+- Colours that do not follow the shape, such as stripes or a camouflage pattern, have to be drawn by hand or described place by place.
+- The check after a message does not notice a whole thing that was forgotten.
+- More colour borders mean more printing time. Streaks on the coat of a large figure added 4 hours to 20.
+- The 3.0 file format belongs to a beta. A new version of PrusaSlicer can break PaintPilot.

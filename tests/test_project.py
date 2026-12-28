@@ -1,0 +1,130 @@
+import json
+import os
+import zipfile
+
+import numpy as np
+import pytest
+from conftest import cube, sphere, write_project2, write_project3
+
+from paintpilot import project2, project3
+from paintpilot.session import PaintError, Session
+
+
+def raw(path):
+    with zipfile.ZipFile(path) as z:
+        assert z.testzip() is None
+        return {n: z.read(n) for n in z.namelist()}
+
+
+def test_only_the_paint_changes(tmp_path):
+    supports = {"id": 20, "supportedFacets": [{"triangle": 3, "dividing": "4"}], "supportedFacetsVersion": 1}
+    source = write_project3(tmp_path / "a.3mf", [cube()], facets=[supports])
+    target = str(tmp_path / "b.3mf")
+    project3.write(source, target, {20: ({0: "8", 5: "48883"}, 1)})
+    before, after = raw(source), raw(target)
+    for name in before:
+        if name != project3.FACETS:
+            assert before[name] == after[name], name
+    entry = json.loads(after[project3.FACETS])[0]
+    assert entry["supportedFacets"] == supports["supportedFacets"] and entry["supportedFacetsVersion"] == 1
+    assert entry["mmSegmentationFacets"] == [{"triangle": 0, "dividing": "8"}, {"triangle": 5, "dividing": "48883"}]
+    assert entry["mmSegmentationFacetsVersion"] == 1
+    assert project3.read(target).parts[0].paint == {0: "8", 5: "48883"}
+
+
+def test_old_inline_paint_is_removed_on_save(tmp_path):
+    source = write_project3(tmp_path / "a.3mf", [cube()], inline={1: "8"})
+    project3.write(source, source, {20: ({2: "4"}, 1)})
+    model = raw(source)["3D/3dmodel.model"]
+    assert b"mmu_segmentation=" not in model
+    assert np.array_equal(project3.read(source).parts[0].triangles, cube()[1])
+
+
+def test_clearing_all_paint_removes_the_file(tmp_path):
+    source = write_project3(tmp_path / "a.3mf", [cube()], facets=[{"id": 20, "mmSegmentationFacets": [{"triangle": 1, "dividing": "4"}]}])
+    project3.write(source, source, {20: ({}, 1)})
+    assert project3.FACETS not in raw(source)
+
+
+def test_transforms_and_separate_mesh_files(tmp_path):
+    v, t = cube()
+    source = write_project3(tmp_path / "a.3mf", [(v, t)], transform="0 2 0 -2 0 0 0 0 2 100 50 0")
+    s = Session()
+    info = s.open(source)
+    assert info["size_mm"] == [40, 40, 40]
+    assert np.allclose(s.mesh.bounds[0], [80, 30, 0])
+    # the production extension keeps meshes in files of their own
+    entries = raw(source)
+    model = entries["3D/3dmodel.model"].decode()
+    start, end = model.index('<object id="10"'), model.index('<object id="20"')
+    mesh = model[start:end]
+    head = model[: model.index("<metadata")]
+    entries["3D/3dmodel.model"] = (model[:start] + model[end:]).replace(
+        '<component objectid="10"', '<component xmlns:p="http://p" p:path="/3D/Objects/mesh_1.model" objectid="10"').encode()
+    entries["3D/Objects/mesh_1.model"] = f"{head}<resources>{mesh}</resources><build/></model>".encode()
+    other = tmp_path / "split.3mf"
+    with zipfile.ZipFile(other, "w") as z:
+        for name, data in entries.items():
+            z.writestr(name, data)
+    assert np.array_equal(project3.read(str(other)).parts[0].triangles, t)
+
+
+def test_two_parts_keep_their_own_paint(tmp_path):
+    source = write_project3(tmp_path / "a.3mf", [cube(), sphere(level=2)])
+    s = Session()
+    s.open(source)
+    s.fill_all(3, part=2)
+    s.save()
+    parts = project3.read(source).parts
+    assert parts[0].paint == {}
+    assert len(parts[1].paint) == 320 and set(parts[1].paint.values()) == {"0C"}
+
+
+def test_v2_projects_are_refused_with_a_hint(tmp_path):
+    old = write_project2(tmp_path / "old.3mf", *cube(), {0: "8"})
+    with pytest.raises(project3.ProjectError, match="import_v2_paint"):
+        project3.read(old)
+
+
+def test_import_of_v2_paint(tmp_path):
+    v, t = sphere(level=2)
+    paint = {0: "48883", 7: "8", 300: "0C"}
+    old = write_project2(tmp_path / "old.3mf", v, t, paint)
+    assert project2.read_v2(old).parts[0].paint == paint
+    s = Session()
+    # another place and size in the new project must not matter
+    s.open(write_project3(tmp_path / "new.3mf", [(v * 1.5 + 4, t)]))
+    s.fill_all(5)
+    s.import_v2(old)
+    s.save()
+    new = project3.read(str(tmp_path / "new.3mf"))
+    assert new.parts[0].paint == paint
+    assert new.colors[:3] == ["#112233", "#445566", "#778899"]
+
+
+def test_import_refuses_another_triangle_order(tmp_path):
+    v, t = sphere(level=2)
+    old = write_project2(tmp_path / "old.3mf", v, t, {0: "8"})
+    s = Session()
+    s.open(write_project3(tmp_path / "new.3mf", [(v, t[::-1])]))
+    with pytest.raises(PaintError, match="another place or order"):
+        s.import_v2(old)
+
+
+def test_save_guards_a_project_changed_elsewhere_and_keeps_a_backup(tmp_path):
+    path = write_project3(tmp_path / "a.3mf", [cube()])
+    original = open(path, "rb").read()
+    s = Session()
+    s.open(path)
+    s.fill_all(2)
+    backup = s.save()["backup_of_previous_file"]
+    assert open(backup, "rb").read() == original
+    os.utime(path, ns=(1, 1))
+    with pytest.raises(PaintError, match="changed by another program"):
+        s.save()
+
+
+def test_empty_dropbox_placeholder_is_explained(tmp_path):
+    (tmp_path / "x.3mf").touch()
+    with pytest.raises(PaintError, match="offline"):
+        Session().open(str(tmp_path / "x.3mf"))

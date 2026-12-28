@@ -1,0 +1,229 @@
+"""PrusaSlicer 3.0 on the command line: make a project from a mesh, and slice as a check.
+
+Runs without a window and with its own settings folder, so it never touches the user's settings
+or a PrusaSlicer window that is open.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+APP = os.environ.get("PAINTPILOT_SLICER", "/Applications/PrusaSlicer-3.0.0-beta1.app/Contents/MacOS/PrusaSlicer")
+SETTINGS = os.environ.get("PAINTPILOT_SLICER_DATA", str(Path.home() / "Library/Caches/paintpilot/slicer"))
+WORK = 0.8  # processor seconds in the window that mean it is loading; idle it uses about 0.03 a second
+XL5 = "Prusa XL 5T 0.4, 0.4, 0.4, 0.4, 0.4"
+
+
+class SlicerError(RuntimeError):
+    pass
+
+
+def available() -> bool:
+    return os.access(APP, os.X_OK)
+
+
+def run(arguments: list[str], output: str, timeout: float) -> str:
+    if not available():
+        raise SlicerError(f"PrusaSlicer 3.0 was not found at {APP} (set PAINTPILOT_SLICER)")
+    os.makedirs(SETTINGS, exist_ok=True)
+    if os.path.exists(output):
+        os.unlink(output)
+    done = subprocess.run(
+        [APP, "--datadir", SETTINGS, *arguments, "-o", output],
+        capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL,
+    )
+    log = done.stdout + done.stderr
+    if done.returncode or not os.path.exists(output):
+        lines = [l for l in log.splitlines() if "[info]" not in l and "bed" not in l.lower()]
+        raise SlicerError("PrusaSlicer failed: " + " | ".join(lines[-6:]))
+    return log
+
+
+def _window() -> tuple[int, float] | None:
+    """Process number and used processor seconds of an open PrusaSlicer 3.0 window. Our own runs have arguments."""
+    rows = subprocess.run(["ps", "-axww", "-o", "pid=,time=,command="], capture_output=True, text=True).stdout.splitlines()
+    for row in rows:
+        number, used, command = row.split(None, 2)
+        if command == APP or (command.startswith(APP + " ") and "--datadir" not in command and "--single-instance" not in command):
+            seconds = 0.0
+            for part in used.replace("-", ":").split(":"):
+                seconds = seconds * 60 + float(part)
+            return int(number), seconds
+    return None
+
+
+def _ready(seconds: float = 60) -> bool:
+    """Wait until a window that was just started has finished its start: it works hard at first, then falls quiet."""
+    end, last, quiet = time.monotonic() + seconds, 0.0, 0
+    while time.monotonic() < end:
+        time.sleep(1)
+        now = _window()
+        quiet = quiet + 1 if now and now[1] > 1 and now[1] - last < 0.15 else 0
+        last = now[1] if now else 0.0
+        if quiet == 3:
+            return True
+    return False
+
+
+# File, Open project: menus by position, because their names follow the language. Every key press first checks that
+# PrusaSlicer is still in front, so that nothing is typed into another program.
+OPEN_PROJECT = """
+on inFront()
+	tell application "System Events" to return frontmost of process "PrusaSlicer"
+end inFront
+on run {thePath}
+	tell application "System Events" to tell process "PrusaSlicer"
+		set frontmost to true
+		delay 0.3
+		set openNow to count of windows
+		click menu item 2 of menu 1 of menu bar item 3 of menu bar 1
+		repeat 50 times
+			delay 0.1
+			if (count of windows) > openNow then exit repeat
+		end repeat
+		if (count of windows) is openNow then error "no open window" number 9001
+		set panel to window 1
+		if not my inFront() then error "not in front" number 9002
+		keystroke "g" using {command down, shift down}
+		repeat 30 times
+			delay 0.1
+			if exists text field 1 of sheet 1 of panel then exit repeat
+		end repeat
+		set value of text field 1 of sheet 1 of panel to thePath
+		delay 0.4
+		if not my inFront() then error "not in front" number 9002
+		key code 36
+		repeat 30 times
+			delay 0.1
+			if (count of sheets of panel) is 0 then exit repeat
+		end repeat
+		delay 0.3
+		if not my inFront() then error "not in front" number 9002
+		key code 36
+		repeat 30 times
+			delay 0.1
+			if (count of windows) is openNow then return "opened"
+		end repeat
+		error "not accepted" number 9003
+	end tell
+end run
+"""
+
+
+def _open_by_menu(project: str) -> bool:
+    """Open a project in the window that is there. True when it is seen loading; a tiny model does too little for that."""
+    before = _window()
+    done = subprocess.run(["osascript", "-e", OPEN_PROJECT, project], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+    if done.returncode:
+        told = done.stderr.strip()
+        if any(code in told for code in ("(-1719)", "(-25211)", "(-1743)", "(1002)", "assistive")):
+            raise SlicerError("macOS does not let PaintPilot use the menu of PrusaSlicer. Allow the program that started PaintPilot, such as "
+                              "Terminal, under System Settings, Privacy & Security, Accessibility.")
+        if "(9002)" in told:
+            raise SlicerError("Another program came to the front while the file was being opened. Close the open window in PrusaSlicer and try again.")
+        raise SlicerError(f"PrusaSlicer did not take the file ({told[-120:]}).")
+    for _ in range(8):
+        time.sleep(1)
+        now = _window()
+        if before and now and now[0] == before[0] and now[1] - before[1] > WORK:
+            return True
+    return False
+
+
+def show(project: str) -> dict:
+    """Open a project in the PrusaSlicer window, and start PrusaSlicer first when needed.
+
+    The beta ignores a file that macOS hands to it and a file given at the start. Through --single-instance it takes
+    only the shape and the paint numbers: filament colours and mixes are gone, so everything is printed wrong. Only its
+    own menu opens a project as a project.
+    """
+    by_hand = f"Open {project} there with File, Open project."
+    if sys.platform != "darwin" or not available():
+        raise SlicerError(f"PrusaSlicer 3.0 cannot be started from here. {by_hand}")
+    started = _window() is None
+    if started:
+        subprocess.run(["open", "-a", APP.split("/Contents/")[0]], check=True, timeout=30)
+        if not _ready():
+            raise SlicerError(f"PrusaSlicer did not get ready. {by_hand}")
+    try:
+        loading = _open_by_menu(project)
+    except SlicerError as error:
+        raise SlicerError(f"{error} {by_hand}") from error
+    except subprocess.TimeoutExpired as error:
+        raise SlicerError(f"PrusaSlicer did not answer. {by_hand}") from error
+    return {"shown": project, "started": started, "loading": loading}
+
+
+def create_project(
+    mesh: str, output: str, printer: str = XL5, print_profile: str = "0.20mm",
+    tool_profile: str = "0.20mm SPEED @XL 0.4", material: str = "Generic PLA@XL 0.4", scale: float = 1.0,
+) -> None:
+    arguments = [mesh, "--printer-profile", printer, "--print-profile", print_profile,
+                 "--tool-print-profile", tool_profile, "--material-profile", material, "--export-3mf"]
+    if scale != 1.0:
+        arguments += ["--scale", str(scale)]
+    run(arguments, output, 600)
+
+
+def print_report(project: str) -> dict:
+    """Slice in the background; time, filament per toolhead, and what of it goes into the wipe tower."""
+    with tempfile.TemporaryDirectory() as folder:
+        target = os.path.join(folder, "check.gcode")
+        run([project, "--binary-gcode=0", "--export-gcode"], target, 3600)
+        tool, tower = 0, False
+        changes, used, wasted = {}, {}, {}
+        told: dict[str, str] = {}
+        with open(target, encoding="utf-8", errors="replace") as lines:
+            for line in lines:
+                line = line.lstrip(" ")  # the CORE One INDX indents its tool changes
+                first = line[:1]
+                if first == "G":
+                    if line[1] == "1" and (found := re.search(r" E(-?[\d.]+)", line.split(";", 1)[0])):
+                        length = float(found.group(1))
+                        used[tool] = used.get(tool, 0.0) + length
+                        if tower:
+                            wasted[tool] = wasted.get(tool, 0.0) + length
+                elif first == "T" and (found := re.match(r"T(\d+)\b", line)):
+                    if int(found.group(1)) != tool:
+                        tool = int(found.group(1))
+                        changes[tool] = changes.get(tool, 0) + 1
+                elif first == ";":
+                    if line.startswith(";TYPE:"):
+                        tower = "wipe tower" in line.lower() or "prime tower" in line.lower()
+                    elif line.startswith(("; filament used [g]", "; filament cost", "; estimated printing time (normal")):
+                        key, _, value = line[2:].partition("=")
+                        told[key.strip()] = value.strip()
+        grams = [float(v) for v in told.get("filament used [g]", "").split(",") if v.strip()]
+        cost = [float(v) for v in told.get("filament cost", "").split(",") if v.strip()]
+        rows = []
+        for i, weight in enumerate(grams):
+            share = max(wasted.get(i, 0.0), 0.0) / used[i] if used.get(i, 0) > 0 else 0.0
+            rows.append({"toolhead": i + 1, "grams": weight, "tower_grams": round(weight * min(share, 1.0), 1), "changes": changes.get(i, 0)})
+        return {"time": next((v for k, v in told.items() if k.startswith("estimated")), "?"), "toolheads": rows,
+                "grams": round(sum(grams), 1), "tower_grams": round(sum(r["tower_grams"] for r in rows), 1),
+                "changes": sum(changes.values()), "cost": round(sum(cost), 2) if cost else None}
+
+
+def slice_check(project: str, gcode: str | None = None) -> dict:
+    """Slice and report which toolheads the G-code really uses, by changes and filament."""
+    with tempfile.TemporaryDirectory() as folder:
+        target = gcode or os.path.join(folder, "check.gcode")
+        run([project, "--binary-gcode=0", "--export-gcode"], target, 3600)
+        changes: dict[int, int] = {}
+        summary = {}
+        with open(target, encoding="utf-8", errors="replace") as lines:
+            for line in lines:
+                line = line.lstrip(" ")
+                if line[:1] == "T" and (found := re.match(r"T(\d+)\b", line)):
+                    tool = int(found.group(1)) + 1
+                    changes[tool] = changes.get(tool, 0) + 1
+                elif line.startswith("; filament used [g]") or line.startswith("; estimated printing time (normal"):
+                    key, _, value = line[2:].partition("=")
+                    summary[key.strip()] = value.strip()
+        return {"tool_changes": dict(sorted(changes.items())), **summary, "gcode": gcode}

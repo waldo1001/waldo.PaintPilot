@@ -1,0 +1,675 @@
+import * as THREE from 'three';
+import { OrbitControls } from '/static/three/OrbitControls.js';
+
+const $ = (id) => document.getElementById(id);
+const stage = $('stage');
+const TOOLS = {
+  smart_fill: ['Smart fill', 'Click a surface to fill it up to sharp edges'],
+  bucket_fill: ['Bucket', 'Click an area to recolour it'],
+  brush: ['Brush', 'Click for a spot, hold Shift and drag for a line'],
+  lasso: ['Lasso', 'Hold Shift and draw around an area'],
+};
+let tool = 'smart_fill', color = 1, version = null, meshKey = null, palette = [], follow = false, busy = false;
+let old = null, comparing = false, cut = 0.5, talked = [], wanted = 'last';  // before / after
+let choices = [], shownChoices = '', review = null, pictures = [], names = [];
+let page = 'hand', spots = [], chatVersion = null, canChat = false, stats = [];
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(devicePixelRatio);
+stage.append(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#eceef1');
+const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, -5000, 5000);
+camera.up.set(0, 0, 1);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.addEventListener('change', draw);
+const light = new THREE.DirectionalLight('#ffffff', 2.4);
+scene.add(new THREE.HemisphereLight('#ffffff', '#8890a0', 1.3), light, light.target);
+const material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.6, alphaTest: 0.5, side: THREE.DoubleSide });
+let body = null, pieces = null, drawn = false;
+const outline = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#ff00ff', depthTest: false }));
+outline.renderOrder = 9; outline.frustumCulled = false; scene.add(outline);
+
+function draw() {
+  if (drawn) return;
+  drawn = true;
+  requestAnimationFrame(() => {
+    drawn = false;
+    const back = new THREE.Vector3().subVectors(camera.position, controls.target).normalize();
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+    light.target.position.copy(controls.target);
+    light.position.copy(controls.target).addScaledVector(back, 80).addScaledVector(up, 50).addScaledVector(right, -35);
+    if (choices.length) drawChoices();
+    else if (old && comparing) {
+      const w = stage.clientWidth, h = stage.clientHeight, x = Math.round(w * cut);
+      renderer.setScissorTest(true);
+      showLayer(true); renderer.setScissor(0, 0, x, h); renderer.render(scene, camera);
+      showLayer(false); renderer.setScissor(x, 0, w - x, h); renderer.render(scene, camera);
+      renderer.setScissorTest(false);
+    } else { showLayer(false); renderer.render(scene, camera); }
+    if (!choices.length) placePins(back);
+  });
+}
+
+function resize() {
+  const w = stage.clientWidth, h = stage.clientHeight, half = (camera.top - camera.bottom) / 2;
+  camera.left = -half * w / h; camera.right = half * w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+  draw();
+}
+new ResizeObserver(resize).observe(stage);
+
+function look(azimuth, elevation, target, scale) {
+  const a = azimuth * Math.PI / 180, e = Math.max(-89.9, Math.min(89.9, elevation)) * Math.PI / 180;
+  controls.target.set(...target);
+  camera.position.set(Math.sin(a) * Math.cos(e), -Math.cos(a) * Math.cos(e), Math.sin(e)).multiplyScalar(500).add(controls.target);
+  const half = stage.clientHeight / scale / 2;
+  camera.top = half; camera.bottom = -half; camera.zoom = 1;
+  controls.update();
+  resize();
+}
+
+// The server paints through the same camera, so a click means the same pixel there.
+function cameraData() {
+  const d = new THREE.Vector3().subVectors(camera.position, controls.target).normalize();
+  return {
+    azimuth: Math.atan2(d.x, -d.y) * 180 / Math.PI, elevation: Math.asin(Math.max(-1, Math.min(1, d.z))) * 180 / Math.PI,
+    target: controls.target.toArray(), scale: stage.clientHeight * camera.zoom / (camera.top - camera.bottom),
+    width: stage.clientWidth, height: stage.clientHeight,
+  };
+}
+
+function colorTable(colors = palette.map((p) => [p.id, p.color])) {
+  const table = new Uint8Array(256 * 3);
+  const put = (i, c) => table.set([c.r, c.g, c.b].map((v) => Math.round(v * 255)), i * 3);
+  put(0, new THREE.Color('#969aa0'));
+  for (const [id, c] of colors) put(+id, new THREE.Color(c));
+  return table;
+}
+
+async function loadMesh() {
+  const data = await (await fetch('/api/mesh')).arrayBuffer();
+  const [nv, nt] = new Uint32Array(data, 0, 2);
+  const v = new Float32Array(data, 8, nv * 3), t = new Uint32Array(data, 8 + nv * 12, nt * 3);
+  const position = new Float32Array(nt * 9);
+  for (let i = 0; i < t.length; i++) for (let k = 0; k < 3; k++) position[i * 3 + k] = v[t[i] * 3 + k];
+  if (body) { scene.remove(body); body.geometry.dispose(); }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  geometry.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(nt * 12), 4, true));
+  geometry.computeBoundingBox();
+  body = new THREE.Mesh(geometry, material);
+  body.frustumCulled = false;
+  scene.add(body);
+  const box = geometry.boundingBox, size = box.getSize(new THREE.Vector3());
+  look(-30, 20, box.getCenter(new THREE.Vector3()).toArray(), 0.8 * Math.min(stage.clientHeight, stage.clientWidth) / Math.max(size.length() * 0.75, 1));
+}
+
+// Colours of the whole triangles go into rgba; split triangles come back as a mesh of their own.
+function unpack(data, table, rgba) {
+  const [, nt, nl] = new Uint32Array(data, 0, 4);
+  const states = new Int16Array(data, 16, nt);
+  const at = 16 + Math.ceil(nt * 2 / 4) * 4;
+  const write = (out, i, s) => {
+    for (let k = 0; k < 3; k++) {
+      const o = i * 12 + k * 4;
+      if (s < 0) { out[o + 3] = 0; continue; }
+      out[o] = table[s * 3]; out[o + 1] = table[s * 3 + 1]; out[o + 2] = table[s * 3 + 2]; out[o + 3] = 255;
+    }
+  };
+  for (let i = 0; i < nt; i++) write(rgba, i, states[i]);
+  if (!nl) return null;
+  const geometry = new THREE.BufferGeometry(), colors = new Uint8Array(nl * 12);
+  const ls = new Int16Array(data.slice(at + nl * 36));
+  for (let i = 0; i < nl; i++) write(colors, i, ls[i]);
+  geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(data.slice(at, at + nl * 36)), 3));
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 4, true));
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.frustumCulled = false;
+  return mesh;
+}
+
+async function loadPaint() {
+  const data = await (await fetch('/api/paint')).arrayBuffer();
+  const color = body.geometry.attributes.color;
+  if (pieces) { scene.remove(pieces); pieces.geometry.dispose(); }
+  pieces = unpack(data, colorTable(), color.array);
+  color.needsUpdate = true;
+  if (pieces) scene.add(pieces);
+  draw();
+}
+
+// ------------------------------------------------------------ before / after
+
+// A layer is the whole model in other paint: the paint of before, or a variation.
+function show(layer) {
+  for (const l of [{ body, pieces }, old, ...choices]) if (l?.body) { l.body.visible = l === layer; if (l.pieces) l.pieces.visible = l === layer; }
+  if (!layer) { if (body) body.visible = true; if (pieces) pieces.visible = true; }
+}
+const showLayer = (before) => show(before ? old : null);
+
+function makeLayer(data, colors) {
+  const rgba = new Uint8Array(body.geometry.attributes.color.array.length);
+  const parts = unpack(data, colorTable(Object.entries(colors)), rgba);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', body.geometry.attributes.position);
+  geometry.setAttribute('color', new THREE.BufferAttribute(rgba, 4, true));
+  const layer = { body: new THREE.Mesh(geometry, material), pieces: parts };
+  layer.body.frustumCulled = false; layer.body.visible = false;
+  scene.add(layer.body);
+  if (parts) { parts.visible = false; scene.add(parts); }
+  return layer;
+}
+
+function dropLayer(layer) {
+  layer.body.geometry.deleteAttribute('position');  // shared with the paint of now, dispose would free it there too
+  for (const m of [layer.body, layer.pieces]) if (m) { scene.remove(m); m.geometry.dispose(); }
+}
+
+function dropOld() { if (old) dropLayer(old); old = null; }
+
+// ------------------------------------------------------------ variations side by side
+
+const cells = () => { const n = choices.length + 1, wide = n === 4 ? 2 : Math.min(n, 3); return { n, wide, high: Math.ceil(n / wide) }; };
+
+function drawChoices() {
+  const { n, wide, high } = cells(), W = stage.clientWidth, H = stage.clientHeight, w = W / wide, h = H / high;
+  const { left, right, top, bottom } = camera, half = (top - bottom) / 2 * Math.max(1, (W / H) / (w / h));
+  camera.top = half; camera.bottom = -half; camera.left = -half * w / h; camera.right = half * w / h;
+  camera.updateProjectionMatrix();
+  renderer.setScissorTest(true);
+  for (let i = 0; i < n; i++) {
+    const x = (i % wide) * w, y = H - (Math.floor(i / wide) + 1) * h;
+    show(i ? choices[i - 1] : null);
+    renderer.setViewport(x, y, w, h); renderer.setScissor(x, y, w, h); renderer.render(scene, camera);
+  }
+  renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
+  Object.assign(camera, { left, right, top, bottom }); camera.updateProjectionMatrix();
+}
+
+async function loadChoices(list) {
+  const key = list.length ? `${meshKey}|${list.map((v) => v.name + v.colors).join('|')}|${lastLog.length}` : '';
+  if (key === shownChoices) return;
+  shownChoices = key;
+  const ready = [];
+  for (let i = 0; i < list.length; i++) {
+    const answer = await fetch(`/api/paint?variation=${i}`);
+    if (!answer.ok) { ready.forEach(dropLayer); shownChoices = ''; return; }
+    ready.push(makeLayer(await answer.arrayBuffer(), JSON.parse(answer.headers.get('x-colors'))));
+  }
+  choices.forEach(dropLayer);
+  choices = ready;
+  if (choices.length) { compare(false); review = null; showReview(); }
+  stage.querySelectorAll('.pin').forEach((p) => { p.hidden = Boolean(choices.length); });
+  const { wide, high } = cells();
+  $('choices').hidden = !choices.length;
+  $('choices').style.gridTemplate = `repeat(${high}, 1fr) / repeat(${wide}, 1fr)`;
+  $('choices').replaceChildren(...[{ name: 'As it is now' }, ...list].map((v, i) => element('div', {}, element('div', { className: 'pick' }, element('b', {}, v.name), ...(v.colors || []).slice(0, 4).map((c) => swatch(c, 'code', c)),
+    element('button', { onclick: () => operate(i ? 'pick_variation' : 'drop_variations', i ? { number: i - 1 } : {}) }, i ? 'Pick this' : 'Keep this')))));
+  draw();
+}
+
+// ------------------------------------------------------------ doubtful places, one at a time
+
+function startReview(list, source) { endReview(); review = { from: { ...cameraData(), height: stage.clientHeight }, list: [...list], all: list.map((_, i) => i), at: 0, source }; compare(false); showReview(true); }
+
+// Back to where he was looking from.
+function endReview() {
+  const from = review?.from;
+  review = null; showReview();
+  if (from) look(from.azimuth, from.elevation, from.target, from.scale);
+}
+
+function showReview(move = false) {
+  $('review').hidden = !review;
+  stage.querySelector('.pin.doubt')?.remove();
+  if (!review) return draw();
+  if (!review.list.length) { endReview(); return say('That was the last one'); }
+  review.at = (review.at + review.list.length) % review.list.length;
+  const d = review.list[review.at], colors = { 0: '#969aa0', ...Object.fromEntries(palette.map((p) => [p.id, p.color])) };
+  const word = { missed: 'Missed?', stray: 'Loose bit?', thin: 'Too narrow to print?' }[d.kind];
+  $('reviewText').replaceChildren(element('b', {}, `${word} `), swatch(colors[d.color], 'code'), ' in ', swatch(colors[d.beside], 'code'), ` ${review.at + 1} of ${review.list.length}`);
+  review.pin = element('div', { className: 'pin doubt' }); stage.append(review.pin);
+  if (move) look(d.azimuth, d.elevation, d.point, d.scale * Math.min(stage.clientWidth, stage.clientHeight) / 2200);
+  draw();
+}
+
+async function decide(fix, all = false) {
+  if (!review) return;
+  const which = all ? review.list.map((_, i) => i) : [review.at];
+  const chosen = which.map((i) => review.list[i]);
+  if (review.source === 'thin') { if (fix && !(await operate('fix_doubts', { doubts: chosen }))) return; }
+  else if (!(await chat({ do: 'doubts', message: review.source, which, fix }))) return;
+  if (!review) return;
+  review.list = review.list.filter((_, i) => !which.includes(i));
+  showReview(true);
+}
+$('reviewFix').onclick = () => decide(true);
+$('reviewFine').onclick = () => decide(false);
+$('reviewAll').onclick = () => decide(true, true);
+$('reviewNext').onclick = () => { review.at++; showReview(true); };
+$('reviewClose').onclick = endReview;
+
+// The moment to compare with: a message, or 'open' for the file as it was opened.
+function moment() {
+  const mine = talked.filter((m) => m.who === 'you' && !m.back);
+  if (wanted === 'open' || !mine.length) return 'open';
+  return mine.some((m) => String(m.id) === wanted) ? wanted : String(mine.at(-1).id);
+}
+
+function showMoments() {
+  const short = (t) => (t.length > 34 ? t.slice(0, 33) + '...' : t);
+  const mine = talked.filter((m) => m.who === 'you' && !m.back);
+  const rows = [...(mine.length ? [['last', 'my last message']] : []), ['open', 'opening the file'], ...mine.slice(0, -1).reverse().map((m) => [String(m.id), `"${short(m.text)}"`])];
+  $('since').replaceChildren(...rows.map(([value, name]) => element('option', { value }, name)));
+  $('since').value = rows.some(([v]) => v === wanted) ? wanted : rows[0][0];
+}
+
+let loadingOld = false;
+async function loadOld(log) {
+  if (!comparing || !body || loadingOld) return;
+  const since = moment();
+  // Only an undo that goes back beyond that moment changes the paint of then.
+  const key = (o) => `${meshKey}|${since}|${log.filter((r) => r.active && r.operation <= o).length}`;
+  if (old && old.since === since && old.key === key(old.operation)) return;
+  loadingOld = true;
+  try {
+    const answer = await fetch(`/api/paint?before=${since}`);
+    if (!answer.ok) return say((await answer.json()).error);
+    const operation = +answer.headers.get('x-operation');
+    const layer = makeLayer(await answer.arrayBuffer(), JSON.parse(answer.headers.get('x-colors')));
+    dropOld();
+    old = Object.assign(layer, { since, operation, key: key(operation) });
+    draw();
+  } finally { loadingOld = false; }
+}
+
+let lastLog = [];
+function compare(on) {
+  comparing = on;
+  $('compare').setAttribute('aria-pressed', on);
+  $('sides').hidden = $('sinceRow').hidden = !on;
+  if (on) { showMoments(); moveCut(cut); loadOld(lastLog); } else dropOld();
+  draw();
+}
+
+function moveCut(x) {
+  cut = Math.max(0.02, Math.min(0.98, x));
+  $('cut').style.left = `${cut * 100}%`;
+  $('cut').setAttribute('aria-valuenow', Math.round(cut * 100));
+  $('sideBefore').style.right = `${100 - cut * 100}%`; $('sideAfter').style.left = `${cut * 100}%`;
+  draw();
+}
+$('compare').onclick = () => { if (!choices.length) compare(!comparing); };
+$('since').onchange = () => { wanted = $('since').value; loadOld(lastLog); };
+$('cut').onpointerdown = (e) => { $('cut').setPointerCapture(e.pointerId); e.preventDefault(); $('cut').focus(); };
+$('cut').onpointermove = (e) => { if ($('cut').hasPointerCapture(e.pointerId)) { const r = stage.getBoundingClientRect(); moveCut((e.clientX - r.left) / r.width); } };
+$('cut').onkeydown = (e) => { const step = { ArrowLeft: -0.02, ArrowRight: 0.02 }[e.key]; if (step) { e.preventDefault(); moveCut(cut + step); } };
+
+function element(tag, props = {}, ...children) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...children);
+  return e;
+}
+
+const recipe = (parts) => parts.map((c) => `T${c.extruder ?? c.toolhead}${c.ratio ? ' ' + Math.round(c.ratio * 100) + '%' : ''}`).join(' + ');
+const swatch = (c, name = 'chip', title = '') => { const e = element('span', { className: name, title }); e.style.background = c; return e; };
+
+function showPalette() {
+  const share = Object.fromEntries(stats.map((s) => [s.color, s.percent]));
+  const rows = [...palette, { id: 0, color: '#969aa0', kind: 'erase' }];
+  $('strip').replaceChildren(...palette.map((p) => swatch(p.color, p.kind === 'toolhead' ? 'chip' : 'chip mix', `${p.kind === 'toolhead' ? 'Toolhead ' + p.id : 'Mix ' + p.id + ': ' + recipe(p.components)}, ${p.color}`)));
+  $('palette').replaceChildren(...rows.map((p) => {
+    const name = p.id === 0 ? 'Unpainted (erase)' : p.kind === 'toolhead' ? `Toolhead ${p.id}` : `Mix ${p.id}: ${recipe(p.components)}`;
+    const b = element('button', { onclick: () => { color = p.id; showPalette(); }, title: p.filament || '' }, swatch(p.color), name, element('small', {}, share[p.id] ? share[p.id].toFixed(1) + '%' : ''));
+    b.setAttribute('aria-pressed', color === p.id);
+    const line = element('div', { className: 'line' }, b);
+    if (p.kind === 'toolhead') {
+      line.append(element('input', { type: 'color', value: p.color, title: `Colour of the filament in toolhead ${p.id}`, onchange: (e) => operate('set_toolhead_color', { toolhead: p.id, color: e.target.value }) }));
+    }
+    return line;
+  }));
+}
+
+$('match').onclick = async () => {
+  const found = await operate('match_color', { color: $('wanted').value });
+  if (!found?.options) return;
+  $('recipes').replaceChildren(...found.options.map((o) => element('button', {
+    title: o.note || '', onclick: async () => {
+      const made = o.palette_number ? { id: o.palette_number } : await operate('define_mix', { parts: o.parts.map((p) => [p.toolhead, p.ratio]) });
+      if (made?.id) { color = made.id; showPalette(); say(`Now painting with colour ${made.id}`); }
+    },
+  }, swatch(o.color), o.parts.length > 1 ? recipe(o.parts) : `Toolhead ${o.parts[0].toolhead}`,
+  element('small', {}, [o.fit, ...(o.fit === 'same' ? [] : o.compared_with_wanted)].join(', ')))));
+};
+
+function showLog(log) {
+  const colors = Object.fromEntries(palette.map((p) => [p.id, p.color]));
+  $('log').querySelector('ol').replaceChildren(...log.slice().reverse().map((o) => {
+    const dot = element('span', { className: 'dot' });
+    dot.style.background = colors[o.color] || '#969aa0';
+    return element('li', { className: o.active ? '' : 'off' }, dot, o.what, element('small', {}, `${o.mm2.toFixed(1)} mm²`));
+  }));
+}
+
+async function refresh() {
+  const state = await (await fetch(`/api/state?since=${version}`)).json();
+  if (state.same) return;
+  if (state.chat !== canChat) { canChat = state.chat; $('tabs').querySelector('[data-page=chat]').hidden = !canChat; turnTo(canChat ? 'chat' : 'hand'); }
+  $('start').hidden = Boolean(state.project);
+  if (!state.project) {
+    version = null;
+    if (!$('recent').childElementCount) $('recent').replaceChildren(...(state.recent || []).map((path) => element('button', { title: path, onclick: () => openProject(path) }, path.split('/').pop())));
+    return;
+  }
+  palette = state.palette;
+  $('file').textContent = `${state.project.path.split('/').pop()} | ${state.project.printer} | ${state.project.size_mm.join(' x ')} mm`;
+  $('file').title = state.project.path;
+  if (state.mesh !== meshKey) { spots = []; pictures = []; showSpots(); review = null; showReview(); compare(false); choices.forEach(dropLayer); choices = []; shownChoices = ''; say('Loading the model...'); await loadMesh(); meshKey = state.mesh; say(''); }
+  await loadPaint();
+  lastLog = state.log; await loadOld(lastLog); await loadChoices(state.variations);
+  names = state.names; showQuick();
+  stats = state.stats; showPalette(); showLog(state.log); $('save').classList.toggle('unsaved', state.unsaved); $('save').title = state.unsaved ? 'There is paint that is not saved' : 'Everything is saved';
+  if (follow && state.camera) {
+    const c = state.camera;
+    look(c.azimuth, c.elevation, c.target, c.scale * Math.min(stage.clientWidth / c.width, stage.clientHeight / c.height));
+  }
+  version = state.version;
+}
+
+async function poll() {
+  try { await refresh(); if (canChat) await refreshChat(); } catch (e) { say('No connection with PaintPilot'); }
+  setTimeout(poll, 400);
+}
+
+function say(text) { $('message').textContent = text; }
+
+async function operate(op, extra = {}) {
+  if (busy) return;
+  busy = true;
+  say(op === 'save' ? 'Saving...' : 'Working...');
+  try {
+    const answer = await fetch('/api/op', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op, ...extra }) });
+    const result = await answer.json();
+    say(result.error || (['match_color', 'library', 'thin_details'].includes(op) ? '' : result.note) || (result.saved ? `Saved ${result.saved}. Open it again in PrusaSlicer to see it there.` : ''));
+    return result.error ? null : result;
+  } catch (e) { say('No connection with PaintPilot'); } finally { busy = false; }
+}
+
+const paint = (points) => operate(tool, { camera: cameraData(), points, color, angle: +$('angle').value, max_distance: +$('reach').value, radius: +$('radius').value });
+
+let down = null, stroke = null;
+const at = (e) => { const r = renderer.domElement.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+function showStroke() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  // A new geometry each time: setFromPoints keeps the size of the first stroke otherwise.
+  outline.geometry.dispose();
+  outline.visible = Boolean(stroke);
+  outline.geometry = new THREE.BufferGeometry().setFromPoints((stroke || []).map(([x, y]) => new THREE.Vector3(x / w * 2 - 1, 1 - y / h * 2, 0).unproject(camera)));
+  draw();
+}
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  down = at(e);
+  if (page === 'hand' && e.shiftKey && (tool === 'brush' || tool === 'lasso')) {
+    controls.enabled = false; stroke = [down]; renderer.domElement.setPointerCapture(e.pointerId);
+  }
+}, { capture: true });
+renderer.domElement.addEventListener('pointermove', (e) => {
+  if (!stroke) return;
+  const p = at(e), q = stroke.at(-1);
+  if (Math.hypot(p[0] - q[0], p[1] - q[1]) > 4) { stroke.push(p); showStroke(); }
+});
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (stroke) {
+    const points = stroke;
+    stroke = null; controls.enabled = true; down = null; showStroke();
+    if (tool === 'brush' || points.length > 2) paint(points);
+    return;
+  }
+  if (!down) return;
+  const p = at(e), moved = Math.hypot(p[0] - down[0], p[1] - down[1]);
+  down = null;
+  if (moved >= 4 || choices.length) return;
+  if (page === 'chat') markSpot(p); else if (page === 'hand' && tool !== 'lasso') paint([p]);
+});
+
+function choose(name) {
+  tool = name;
+  $('tools').replaceChildren(...Object.entries(TOOLS).map(([key, [title]]) => {
+    const b = element('button', { onclick: () => choose(key) }, title);
+    b.setAttribute('aria-pressed', key === tool);
+    return b;
+  }));
+  showHelp();
+  $('angleRow').style.display = name === 'smart_fill' ? '' : 'none';
+  $('reachRow').style.display = name === 'smart_fill' ? '' : 'none';
+  $('radiusRow').style.display = name === 'brush' ? '' : 'none';
+}
+$('angle').oninput = () => { $('angleOut').textContent = `${$('angle').value}°`; };
+$('reach').oninput = () => { $('reachOut').textContent = +$('reach').value ? `${$('reach').value} mm` : 'no limit'; };
+$('radius').oninput = () => { $('radiusOut').textContent = `${$('radius').value} mm`; };
+$('undo').onclick = () => operate('undo');
+$('redo').onclick = () => operate('redo');
+$('save').onclick = () => operate('save');
+$('follow').onclick = () => { follow = !follow; $('follow').setAttribute('aria-pressed', follow); };
+
+// ------------------------------------------------------------ marked spots
+
+function showHelp() {
+  $('help').textContent = `${page === 'chat' ? 'Click on the model to mark a spot' : page === 'print' ? 'Checks before you print' : TOOLS[tool][1]}. Drag to turn, right drag to move, wheel to zoom.`;
+}
+
+async function markSpot(point) {
+  if (spots.length >= 8) return say('Eight spots at a time is the most');
+  const found = await operate('mark', { camera: cameraData(), points: [point] });
+  if (found) { spots.push(found); showSpots(); $('text').focus(); }
+}
+
+function showSpots() {
+  stage.querySelectorAll('.pin').forEach((e) => e.remove());
+  spots.forEach((s, i) => { s.pin = element('div', { className: 'pin' }, String(i + 1)); stage.append(s.pin); });
+  $('spots').replaceChildren(...spots.map((s, i) => element('button', { className: 'spot', title: 'Remove this mark', onclick: () => { spots.splice(i, 1); showSpots(); } }, `Spot ${i + 1}  ×`)), ...pictures.map((p, i) => element('button', { className: 'photo', title: 'Remove this picture', onclick: () => { pictures.splice(i, 1); showSpots(); } }, element('img', { src: p, alt: `Picture ${i + 1}` }))));
+  draw();
+}
+
+function placePins(back) {
+  for (const s of review ? [...spots, { ...review.list[review.at], pin: review.pin }] : spots) {
+    const p = new THREE.Vector3(...s.point).project(camera);
+    s.pin.style.transform = `translate(${(p.x + 1) / 2 * stage.clientWidth}px, ${(1 - p.y) / 2 * stage.clientHeight}px)`;
+    s.pin.classList.toggle('away', back.dot(new THREE.Vector3(...s.normal)) < 0);
+  }
+}
+
+// ------------------------------------------------------------ chat
+
+function turnTo(name) {
+  page = name;
+  for (const p of ['chat', 'hand', 'print']) $(p).hidden = name !== p;
+  $('tabs').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.page === name));
+  showHelp();
+}
+$('tabs').onclick = (e) => { if (e.target.dataset.page) turnTo(e.target.dataset.page); };
+
+async function chat(body) {
+  try {
+    const result = await (await fetch('/api/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
+    say(result.error || '');
+    await refreshChat();
+    return !result.error;
+  } catch (e) { say('No connection with PaintPilot'); return false; }
+}
+
+// Colour codes in an answer get a small swatch.
+const withSwatches = (text) => text.split(/(#[0-9a-fA-F]{6}\b)/).flatMap((t, i) => (i % 2 ? [swatch(t, 'code'), t] : [t.replace(/\*\*|`/g, '')]));
+
+async function refreshChat() {
+  const state = await (await fetch('/api/chat')).json();
+  if (state.version === chatVersion) return;
+  chatVersion = state.version;
+  const told = (ms) => ms.map((m) => `${m.id}${m.back}`).join();
+  if (told(talked) !== told(state.messages)) { talked = state.messages; if (comparing) { showMoments(); loadOld(lastLog); } }
+  const list = $('talk'), low = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
+  if (!state.messages.length) {
+    list.replaceChildren(element('div', { className: 'said paintpilot' }, 'Tell me what to paint, in your own words. Click on the model to show me a place.\n\nFor example: "make the belt dark brown", "this should be the same green", "a bit lighter", "what would you do with the straps?"'));
+  } else {
+    list.replaceChildren(...state.messages.map((m) => {
+      const box = element('div', { className: `said ${m.who}${m.back ? ' gone' : ''}${m.state === 'failed' ? ' failed' : ''}` });
+      if (m.who === 'you') {
+        box.append(...m.spots.map((s, i) => element('button', { className: 'spot', title: 'Show this spot', onclick: () => look(s.azimuth, s.elevation, s.point, s.scale) }, `Spot ${i + 1}`)), ...(m.pictures || []).map((p) => element('img', { src: p, alt: 'Picture you gave' })), m.text);
+        if (m.back) box.append(element('small', {}, 'Taken back'));
+      } else if (m.state === 'working') {
+        box.append(element('span', { className: 'working' }, `${m.step}...`));
+      } else {
+        box.append(...withSwatches(m.text), element('small', {}, `${m.seconds ?? 0} s, ${m.steps} steps`));
+        if (m.repaired) box.append(element('small', {}, `Checked afterwards: ${m.repaired} missed ${m.repaired === 1 ? 'bit' : 'bits'} repaired`));
+        if (m.doubts?.length && !m.back && !state.busy) box.append(element('button', { className: 'doubts', onclick: () => startReview(m.doubts, m.id) }, `Look at ${m.doubts.length} doubtful ${m.doubts.length === 1 ? 'place' : 'places'}`), ' ');
+        if (!m.back && !state.busy && state.messages.find((y) => y.id === m.id - 1)?.can_go_back !== false) box.append(element('button', { title: 'Put the model back as it was before this message, later changes included', onclick: () => chat({ do: 'back', message: m.id - 1 }) }, 'Take this back'));
+      }
+      return box;
+    }));
+  }
+  if (low) list.scrollTop = list.scrollHeight;
+  if (!$('model').options.length) $('model').append(...Object.entries(state.models).map(([value, name]) => element('option', { value }, name)));
+  if (document.activeElement !== $('model')) $('model').value = state.model;
+  $('stop').hidden = !state.busy; $('send').disabled = state.busy; $('send').style.opacity = state.busy ? 0.5 : 1;
+}
+
+const QUICK = {
+  'Colour plan': 'Look at the whole model and propose a colour plan: which thing gets which colour, and which filament goes in which toolhead. Do not paint yet.',
+  'Show 3 variations': 'Show me three clearly different colour variations that would suit this model, side by side.',
+  'Check the model': 'Check the whole model for mistakes in the paint: missed spots, ragged edges, things that are half painted. Repair what is clearly wrong and tell me the rest.',
+};
+function showQuick() {
+  const write = (t) => { $('text').value = `${$('text').value}${$('text').value && !$('text').value.endsWith(' ') ? ' ' : ''}${t}`; $('text').focus(); };
+  $('quick').replaceChildren(...Object.entries(QUICK).map(([name, text]) => element('button', { title: text, onclick: () => { $('text').value = text; $('text').focus(); } }, name)),
+    ...names.map((n) => element('button', { className: 'name', title: 'A thing with a name: click to use it in your message', onclick: () => write(n) }, n)));
+}
+
+// Pictures: dropped, pasted or chosen. Made smaller here, the agent needs no more.
+async function addPictures(files) {
+  for (const file of files) {
+    if (!file.type.startsWith('image/')) { say('Only pictures can go into the chat. Use Open... for a model.'); continue; }
+    if (pictures.length >= 4) return say('Four pictures at a time is the most');
+    try {
+      const bitmap = await createImageBitmap(file), k = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height));
+      const canvas = element('canvas', { width: Math.round(bitmap.width * k), height: Math.round(bitmap.height * k) });
+      const pen = canvas.getContext('2d'); pen.fillStyle = '#fff'; pen.fillRect(0, 0, canvas.width, canvas.height); pen.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      pictures.push(canvas.toDataURL('image/jpeg', 0.88));
+      turnTo('chat');
+    } catch (e) { say('That picture cannot be read. Use a PNG or JPEG.'); }
+  }
+  showSpots(); $('text').focus();
+}
+document.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes('Files')) { e.preventDefault(); document.body.classList.add('drop'); } });
+document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('drop'); });
+document.addEventListener('drop', (e) => { if (e.dataTransfer?.files.length) { e.preventDefault(); document.body.classList.remove('drop'); if (canChat) addPictures(e.dataTransfer.files); } });
+document.addEventListener('paste', (e) => { if (canChat && e.clipboardData?.files.length) { e.preventDefault(); addPictures(e.clipboardData.files); } });
+$('attach').onclick = () => $('files').click();
+$('files').onchange = () => { addPictures([...$('files').files]); $('files').value = ''; };
+
+async function send() {
+  const text = $('text').value;
+  if (await chat({ do: 'send', text, pictures, model: $('model').value, camera: cameraData(), spots: spots.map(({ pin, ...s }) => s) })) {
+    $('text').value = ''; spots = []; pictures = []; showSpots(); $('talk').scrollTop = $('talk').scrollHeight;
+  }
+}
+$('send').onclick = send;
+$('stop').onclick = () => chat({ do: 'stop' });
+$('text').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!$('send').disabled) send(); } };
+
+// ------------------------------------------------------------ opening
+
+let sure = false;
+async function openProject(path, setup) {
+  const asked = operate('open', { path, leave: sure, setup });
+  say(setup ? 'Making a project for this model...' : 'Opening...');
+  const done = await asked;
+  if (done && done.choose_printer) { say(''); return askPrinter(done.choose_printer, done); }
+  if (done) { sure = false; say(done.made ? `The paint goes into ${done.path.split('/').pop()}, beside your model file. The model file itself does not change.` : ''); }
+}
+// A model file says nothing about the printer, so the user does.
+let printerFor = null;
+function askPrinter(path, told) {
+  printerFor = path;
+  $('printerFile').textContent = path.split('/').pop();
+  const fill = (id, rows, chosen) => $(id).replaceChildren(...rows.map(([value, title]) => element('option', { value, selected: value === chosen }, title)));
+  fill('printer', [...(told.printer ? [] : [['', 'Choose your printer']]), ...told.printers.map((p) => [p.name, p.title])], told.printer || '');
+  fill('layer', (told.layers || []).map((n) => [n, n]), told.layer);
+  fill('spool', (told.filaments || []).map((n) => [n, n]), told.filament);
+  $('layer').disabled = $('spool').disabled = $('printerGo').disabled = !told.printer;
+  $('printerBox').hidden = false; $('printer').focus();
+}
+$('printer').onchange = async () => { const path = printerFor, told = $('printer').value && await operate('printer_options', { printer: $('printer').value }); if (told) askPrinter(path, told); };
+$('printerCancel').onclick = () => { $('printerBox').hidden = true; };
+$('printerGo').onclick = () => { $('printerBox').hidden = true; openProject(printerFor, { printer: $('printer').value, layer: $('layer').value, filament: $('spool').value }); };
+async function pickProject() {
+  if ($('save').classList.contains('unsaved') && !sure) { sure = true; return say('There is paint that is not saved. Save first, or press Open again to leave it.'); }
+  say('Choose a file in the window that opens');
+  try {
+    const picked = await (await fetch('/api/choose', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).json();
+    say(picked.error || '');
+    if (picked.path) await openProject(picked.path);
+  } catch (e) { say('No connection with PaintPilot'); }
+}
+$('slicer').onclick = async () => {
+  const button = $('slicer');
+  button.disabled = true;
+  say(`${$('save').classList.contains('unsaved') ? 'Saving, then opening' : 'Opening'} in PrusaSlicer...`);
+  try {
+    const done = await (await fetch('/api/slicer', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).json();
+    say(done.error || `${done.saved ? 'Saved. ' : ''}${done.loading ? 'PrusaSlicer is loading the model. A large one takes about half a minute.' : 'PrusaSlicer has the model. If it does not appear, use File, Open project there.'}${done.started ? '' : ' It is in a new tab there: close the older copy of this model.'}`);
+  } catch (e) { say('No connection with PaintPilot'); } finally { button.disabled = false; }
+};
+$('open').onclick = $('openFirst').onclick = pickProject;
+
+// ------------------------------------------------------------ filaments and looks
+
+function showLibrary({ filaments, looks }) {
+  if (filaments) $('spools').replaceChildren(...(filaments.length ? filaments.map((f) => element('div', { className: 'line spool' }, swatch(f.color), element('span', {}, f.name),
+    element('select', { title: 'Load this filament in a toolhead', onchange: async (e) => { if (e.target.value) await operate('set_toolhead_color', { toolhead: +e.target.value, color: f.color }); e.target.value = ''; } },
+      element('option', { value: '' }, 'Load in'), ...palette.filter((p) => p.kind === 'toolhead').map((p) => element('option', { value: p.id }, `Toolhead ${p.id}`))),
+    element('button', { title: `Remove ${f.name}`, onclick: async () => showLibrary(await operate('remove_filament', { name: f.name }) || {}) }, '×'))) : [element('small', {}, 'Enter the spools you own. The chat then proposes only those.')]));
+  if (looks) $('looks').replaceChildren(...(looks.length ? looks.map((name) => element('div', { className: 'line spool' }, element('span', {}, name),
+    element('button', { title: 'Paint the open model with these colours, in the chat', onclick: async () => { turnTo('chat'); if (await chat({ do: 'send', text: '', look: name, model: $('model').value, camera: cameraData() })) $('talk').scrollTop = $('talk').scrollHeight; } }, 'Paint this model like it'),
+    element('button', { title: `Remove ${name}`, onclick: async () => showLibrary(await operate('remove_look', { name }) || {}) }, '×'))) : [element('small', {}, 'Save the colours of a finished part, then give another part of the same kit the same look.')]));
+}
+$('addSpool').onclick = async () => { const done = await operate('add_filament', { name: $('spoolName').value, color: $('spoolColor').value }); if (done) { $('spoolName').value = ''; showLibrary(done); } };
+$('saveLook').onclick = async () => { const done = await operate('save_look', { name: $('lookName').value }); if (done) { $('lookName').value = ''; showLibrary(done); say('Look saved'); } };
+
+// ------------------------------------------------------------ before printing
+
+async function showPrint(state) {
+  $('slice').disabled = state.busy;
+  if (state.busy) { $('report').textContent = 'Slicing in the background. A large model takes a minute or two; you can go on painting.'; setTimeout(async () => showPrint(await (await fetch('/api/print')).json()), 2000); return; }
+  if (state.error) { $('report').textContent = state.error; return; }
+  const r = state.result;
+  if (!r) { $('report').textContent = ''; return; }
+  const colors = Object.fromEntries(palette.map((p) => [p.id, p.color]));
+  $('report').replaceChildren(
+    element('p', { className: 'big' }, r.time), element('p', {}, `${r.grams} g of filament, of which ${r.tower_grams} g goes into the wipe tower. ${r.changes.toLocaleString()} tool changes.`),
+    element('table', {}, element('tr', {}, ...['Toolhead', 'Model', 'Tower', 'Changes'].map((h) => element('th', {}, h))),
+      ...r.toolheads.map((t) => element('tr', {}, element('td', {}, swatch(colors[t.toolhead], 'code'), `${t.toolhead}`), element('td', {}, `${(t.grams - t.tower_grams).toFixed(1)} g`), element('td', {}, `${t.tower_grams.toFixed(1)} g`), element('td', {}, String(t.changes))))),
+    ...(state.old ? [element('small', {}, 'The paint or the colours changed since. Check again for new numbers.')] : []));
+}
+$('slice').onclick = async () => showPrint(await (await fetch('/api/print', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).json());
+async function findThin() {
+  const found = await operate('thin_details');
+  if (!found) return;
+  $('thinFound').replaceChildren(element('p', {}, found.found ? `${found.found} loose bits of paint are narrower than 0.45 mm (${found.mm2} mm² together). A 0.4 mm nozzle skips them or leaves a smear.` : 'Nothing is too narrow to print.'),
+    ...(found.found ? [element('div', { className: 'row' }, ...(found.doubts.length ? [element('button', { onclick: () => startReview(found.doubts, 'thin') }, 'Show the largest')] : []),
+      element('button', { title: 'They get the colour around them', onclick: async () => { if (await operate('change_thin_details')) findThin(); } }, 'Remove all'),
+      element('button', { title: 'They grow a little into the colour around them', onclick: async () => { if (await operate('change_thin_details', { widen: true })) findThin(); } }, 'Make all wider'))] : []));
+}
+$('thin').onclick = findThin;
+$('colourTest').onclick = async () => {
+  const made = await operate('colour_test');
+  if (!made) return;
+  $('blocks').replaceChildren(element('p', {}, `${made.opened ? 'Opened in PrusaSlicer' : 'Saved'}: ${made.file.split('/').pop()}. ${made.trouble || ''} Count from the higher block:`),
+    ...made.blocks.map((b) => element('div', { className: 'line' }, swatch(b.color), `${b.block}. ${b.mix.map(([t, p]) => `T${t} ${p}%`).join(' + ')}`)));
+};
+(async () => { for (;;) { if (palette.length) { showLibrary(await operate('library') || {}); return showPrint(await (await fetch('/api/print')).json()); } await new Promise((r) => setTimeout(r, 500)); } })();
+choose(tool);
+poll();

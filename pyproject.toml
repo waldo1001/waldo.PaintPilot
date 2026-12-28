@@ -1,0 +1,53 @@
+[project]
+name = "paintpilot"
+version = "0.1.0"
+description = "Point and paint tools for PrusaSlicer 3.0 projects, driven by an AI over MCP or by hand"
+readme = "README.md"
+authors = [
+    { name = "waldo" }
+]
+license = "MIT"
+license-files = ["LICENSE", "src/paintpilot/static/three/LICENSE"]
+requires-python = ">=3.12"
+dependencies = [
+    "mcp>=2.4.1",
+    "numba>=0.68.1",
+    "numpy>=2.5.5",
+    "orjson>=3.13.0",
+    "pillow>=13.0.0",
+    "pydantic>=2.14.4",
+    "scipy>=1.18.1",
+    "starlette>=1.11.2",
+    "uvicorn>=0.58.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.12.23,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+    "scikit-image>=0.26.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/waldo1001/waldo.PaintPilot"
+Issues = "https://github.com/waldo1001/waldo.PaintPilot/issues"
+
+[project.scripts]
+paintpilot = "paintpilot.cli:main"
+
+[tool.pytest.ini_options]
+markers = ["slicer: runs the installed PrusaSlicer 3.0 (skipped when it is absent)"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 200
+extend-exclude = ["src/paintpilot/static"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B"]
+ignore = ["E731", "E741", "B905", "B023"]

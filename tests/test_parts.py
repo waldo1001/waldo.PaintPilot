@@ -1,0 +1,152 @@
+import numpy as np
+import pytest
+from conftest import cube
+
+from paintpilot.session import PaintError
+
+
+def beads(count=5, radius=5.0, around=48, along=24):
+    """A string of beads as one closed surface, standing on the bed: grooves between the beads, no other bends."""
+    pitch = radius * 1.6
+    z = np.linspace(-radius, (count - 1) * pitch + radius, count * along + 1)
+    r = np.sqrt(np.maximum(radius**2 - np.min((z[:, None] - pitch * np.arange(count)) ** 2, axis=1), 0))[1:-1]
+    z = z[1:-1]
+    a = np.arange(around) * 2 * np.pi / around
+    ring = np.stack([np.outer(r, np.cos(a)), np.outer(r, np.sin(a)), np.repeat(z[:, None], around, 1)], 2).reshape(-1, 3)
+    points = np.vstack([ring, [[0, 0, -radius], [0, 0, (count - 1) * pitch + radius]]]) + [0, 0, radius]
+    t, m = [], len(z)
+    for i in range(m - 1):
+        for k in range(around):
+            p, q = i * around + k, i * around + (k + 1) % around
+            t += [(p, q, q + around), (p, q + around, p + around)]
+    for k in range(around):
+        q = (k + 1) % around
+        t += [(m * around, q, k), (m * around + 1, (m - 1) * around + k, (m - 1) * around + q)]
+    return points, np.array(t, np.int32)
+
+
+@pytest.fixture
+def string(open_mesh):
+    return open_mesh(beads())
+
+
+def bead_of(s):
+    z = s.mesh.centers[:, 2] - s.mesh.bounds[0][2]
+    return np.clip(np.round((z - 5) / 8), 0, 4).astype(int)
+
+
+@pytest.mark.parametrize("detail", ["fine", "medium"])
+def test_every_bead_is_one_part(string, detail):
+    labels = string._parts(detail)
+    truth = bead_of(string)
+    areas = string.mesh.areas
+    assert len(np.unique(labels)) == 5
+    right = sum(np.bincount(labels[truth == b], weights=areas[truth == b]).max() for b in range(5))
+    assert right / areas.sum() > 0.97
+
+
+def test_a_cube_is_one_part(open_mesh):
+    assert open_mesh(cube(cells=6))._parts("fine").max() == 1
+
+
+def test_parts_do_not_depend_on_the_scale(open_mesh):
+    v, t = beads()
+    a = open_mesh((v, t))._parts("medium").copy()
+    b = open_mesh((v * 3, t))._parts("medium")
+    assert len(np.unique(a)) == len(np.unique(b)) == 5
+
+
+def test_a_part_is_painted_all_round_with_the_same_number_in_every_view(string):
+    s = string
+    front, back = s.look("front"), s.look("back")
+    a, b = s.show_parts(front), s.show_parts(back)
+    assert len(a["parts"]) == 5 and {r[0] for r in a["parts"]} == {r[0] for r in b["parts"]}
+    number, x, y = a["parts"][0][:3]
+    s.fill_parts({number: 3})
+    mine = s._parts("medium") == number
+    assert (s.paint.states[mine] == 3).all() and (s.paint.states[~mine] == 0).all()
+    assert s.pick(front, x, y)["color"] == 3
+    assert {tuple(r[4:]) for r in s.show_parts(back)["parts"] if r[0] == number} == {(3, 100)}
+    s.undo()
+    assert not s.paint.states.any()
+
+
+def test_alike_takes_the_three_middle_beads(string):
+    s = string
+    middle = int(np.bincount(s._parts("medium")[bead_of(s) == 2]).argmax())
+    assert s.fill_parts({middle: 2}, alike=True)["parts"] >= 3
+    truth = bead_of(s)
+    for b in (1, 2, 3):
+        assert (s.paint.states[truth == b] == 2).mean() > 0.9
+
+
+def test_wrong_part_numbers_are_explained(string):
+    with pytest.raises(PaintError, match="1 to 5"):
+        string.fill_parts({9: 2})
+    with pytest.raises(PaintError, match="rising"):
+        string.band_parts([[1]], [1, 2], [0.5, 0.4])
+
+
+def test_bands_follow_the_length_with_a_clean_cut(string):
+    s = string
+    s.band_parts([[1]], [1, 2, 3], [0.3, 0.6, 1.0], start="bottom")
+    low = s.mesh.bounds[0][2]
+    leaves = s.paint.leaves()
+    z = np.concatenate([s.mesh.centers[:, 2], leaves.corners.mean(1)[:, 2]]) - low
+    state = np.concatenate([s.paint.states, leaves.state])
+    height = s.mesh.bounds[1][2] - low
+    for color, a, b in ((1, 0, 0.3), (2, 0.3, 0.6), (3, 0.6, 1)):
+        inside = (state >= 0) & (z > a * height + 0.3) & (z < b * height - 0.3)
+        assert inside.any() and (state[inside] == color).all()
+    s.undo()
+    assert not s.paint.states.any()
+
+
+def test_unpainted_rest_takes_the_colour_of_its_part(string):
+    s = string
+    truth = bead_of(s)
+    left = s.mesh.centers[:, 0] < s.mesh.centers[:, 0].mean()
+    changes = [s.paint.fill_change((truth == b) & left, 1 + b % 2) for b in range(4)]
+    for c in changes:
+        s._commit("half", -1, [c])
+    s.finish_unpainted()
+    assert (s.paint.states > 0).all()
+    for b in range(4):
+        assert (s.paint.states[truth == b] == 1 + b % 2).mean() > 0.95
+
+
+def test_look_around_gives_usable_views(string):
+    out = string.look_around()
+    assert len(out["views"]) == 12 and out["image"].size == (1920, 1440)
+    assert string.pick(out["views"][4]["view"], 500, 500)["hit"]
+
+
+def test_a_rough_outline_paints_whole_parts(string):
+    s = string
+    view = s.look("front")
+    x0, y0 = s.cameras[view].project(s.mesh.bounds[0][None])[0, :2]
+    x1, y1 = s.cameras[view].project(s.mesh.bounds[1][None])[0, :2]
+    middle = y0 + (y1 - y0) * 0.45  # inside the third bead, below its middle
+    assert s.fill_parts_inside(view, [(x0 - 5, y0 + 5), (x1 + 5, y0 + 5), (x1 + 5, middle), (x0 - 5, middle)], 4)["parts"] == 2
+    truth = bead_of(s)
+    assert (s.paint.states[truth < 2] == 4).mean() > 0.95 and (s.paint.states[truth > 2] == 0).all()
+
+
+def test_half_painted_parts_are_found_and_shown(string):
+    s = string
+    s.fill_all(1)
+    truth = bead_of(s)
+    behind = s.mesh.centers[:, 1] > s.mesh.bounds[1][1] - 2.5
+    s._commit("spot", 2, [s.paint.fill_change((truth == 2) & behind, 2)])
+    out = s.half_painted(max_area=1000)
+    assert out["found"] == 1 and out["image"].size == (400, 400)
+    row = out["parts"][0]
+    assert (row["main_color"], row["other_color"], row["visible"]) == (1, 2, True)
+    assert s.pick(row["view"], row["x"], row["y"])["color"] == 2
+    s.fill_parts({row["part"]: 1})
+    assert s.half_painted(max_area=1000)["found"] == 0
+
+
+def test_bands_are_not_reported_as_half_painted(string):
+    string.band_parts([[1]], [1, 2], [0.55, 1.0], start="bottom")
+    assert string.half_painted(max_area=1e6)["found"] == 0

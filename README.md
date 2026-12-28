@@ -1,0 +1,160 @@
+# PaintPilot
+
+PaintPilot lets an AI paint your multimaterial model. You say "paint the eye sockets black" or
+"paint it like this picture"; Claude looks at rendered views of the model, picks spots, and paints them
+with a smart fill, brush or lasso. The result is a normal PrusaSlicer 3.0 project: you open it,
+change what you like with PrusaSlicer's own paint tools, slice and print.
+
+It works for every Prusa printer that can change filament, from an MMU3 to an XL, and also handles **colour mixes** (PrusaSlicer 3.0's
+virtual extruders, two or three filaments in alternating layers).
+
+**This is a preview.** It works with **PrusaSlicer 3.0.0-beta1** on macOS. It slices, but nothing was printed with it yet.
+[What was tested](docs/TESTED.md) is honest about the rest.
+
+## Install and start
+
+1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/), a small program that brings Python and everything else along.
+2. For the chat: install [Claude Code](https://code.claude.com/docs) and sign in once with `claude`. It uses your own Claude account.
+3. For STL files, mixes and the print check: install [PrusaSlicer 3.0.0-beta1](https://github.com/prusa3d/PrusaSlicer/releases/tag/version_3.0.0-beta1)
+   in `/Applications`. Another place: set `PAINTPILOT_SLICER` to the program file inside the app.
+4. Start it:
+
+```
+uvx --from git+https://github.com/waldo1001/waldo.PaintPilot paintpilot app
+```
+
+Your browser opens with PaintPilot. The first start downloads about 600 MB of Python libraries. Stop it with Ctrl+C.
+
+**To change PaintPilot itself:** clone this repository, `uv sync`, and `uv run paintpilot app`.
+
+## Use the paint tools from another AI program
+
+The same tools are an MCP server. For Claude Code, from every folder:
+
+```
+claude mcp add --scope user paintpilot -- uvx --from git+https://github.com/waldo1001/waldo.PaintPilot paintpilot mcp
+```
+
+In a clone of this repository, [.mcp.json](.mcp.json) already describes it.
+
+Everything runs on your computer. Pictures of the model go to Claude, as with any image in a chat.
+
+## Paint by chatting, beside the model
+
+Start it as above, with or without the path of a project. In a clone on a Mac you can also double-click [PaintPilot.command](PaintPilot.command). The model opens in your
+browser with a chat next to it. You can open an STL, an OBJ or a PrusaSlicer 3.0 project. This needs [Claude Code](https://code.claude.com/docs), signed in once with `claude`.
+
+- A model file has no place for colours. For `skull.stl` PaintPilot makes `skull-painted.3mf` beside it, and the paint goes there. You
+  choose the printer, layer height and filament; it starts with what you used last. The STL never changes, and opening it again opens that
+  project. All Prusa printers that can change filament are listed: XL, CORE One INDX, and the ones with an MMU. For another nozzle or your own
+  profile, make the project in PrusaSlicer 3.0 and open that.
+- Say what you want in your own words: "make the belt dark brown", "a bit lighter", "what would you do with the straps?".
+- **Click on the model to mark a spot**, then say "this should be green too" or only "correct this". You can mark up to eight spots.
+- Name any colour. PaintPilot looks up which filament or mix comes closest, with the colours PrusaSlicer itself shows, and says so when
+  your filaments cannot make it. *By hand, colours* does the same without the chat.
+- *Take this back* puts the model back as it was before that message, later changes included. Nothing is written to the file until you press *Save*.
+- *Before / after* puts a line over the model that you can drag: the old paint left, the new paint right. Compare with your last
+  message, an earlier one, or the file as you opened it.
+- *Open in PrusaSlicer* saves the paint and opens the project in PrusaSlicer 3.0 (macOS). It uses File, Open project there, so keep your
+  hands off the keyboard for two seconds. macOS asks once whether the program that started PaintPilot, such as Terminal, may do that
+  (Accessibility). An older copy of the model that is open stays in its own tab: close it, and do not save from it.
+- **After every message PaintPilot checks the work itself.** Small bits that were clearly missed are repaired at once. Places it is not
+  sure of come as *Look at n doubtful places*: it takes you to each one, and you choose *Fix it* or *It is fine*.
+- **Compare versions**: ask "show me three versions of the coat", or press *Show 3 variations*. They appear side by side and turn
+  together; click the one you want. The model does not change until you pick.
+- **Pictures**: drop, paste or choose a photo, a drawing or a screenshot, and say "paint the belt like this".
+- **Names**: things that were painted get a name, such as belt or buckle, and appear under the chat. Click one to use it in a message.
+- **A whole first draft**: *Colour plan* proposes colours and filaments without painting. Say yes, and it paints the model.
+- **The same look for a kit**: under *By hand, colours*, save the look of a finished part. Open the next part and press *Paint this model like it*.
+- **My filaments**: list the spools you own, and the chat proposes only those.
+- **Nothing gets lost**: the chat, the undo steps, the names and unsaved paint are there again when you open the project later. This also holds after
+  a crash, up to the last few seconds. When another program changed the paint in the file, only the chat and the names come back.
+
+The *Print* tab looks ahead: time, filament and tool changes, and how much of it goes into the wipe tower; painted details that are too
+narrow for the nozzle, to remove or to widen; and a small colour test with one block per mix, because the screen only predicts a mix.
+
+The chat can only use the paint tools, not other files or programs. Pictures of the model go to Claude.
+
+## Paint a first model with Claude Code
+
+1. Work on a copy, or start from an STL. In Claude Code:
+
+   > Create a PaintPilot project from ~/Models/skull.stl as ~/Models/skull.3mf. Paint the eye
+   > sockets black and leave the rest bone. Save it and check that it slices.
+
+2. Open <http://127.0.0.1:8737/> to watch it happen. The viewer moves to the next free port when
+   that one is taken; `open_project` tells Claude the address.
+3. Open the saved `.3mf` in PrusaSlicer 3.0. Load the filaments that Claude listed.
+
+Other things to ask:
+
+- "Paint the whole model like this picture: ~/Pictures/parrot.png. Tell me which 5 filaments to load."
+- "Mix toolheads 2 and 3 half and half and use it for the feather tips."
+- "Bring the paint of my old project ~/old/skull.3mf (PrusaSlicer 2.x) into this one."
+- "I painted the shoulders already. Carry on like that on the rest of the coat, and leave my paint alone."
+- "Undo the last two steps", "the left one leaks onto the cheek, fix it".
+
+The first time PaintPilot overwrites a project it keeps the old file next to it as
+`name.before-paintpilot.3mf`. If PrusaSlicer changed the file in the meantime, saving stops and says so.
+Close the project in PrusaSlicer, or reload it there, after PaintPilot has saved it.
+
+When the painting is done, ask Claude to finish it: `find_half_painted` shows parts with a wrong side, `find_patches`
+shows missed spots and `smooth_edges` turns jagged borders into even lines. Lines narrower than about 0.5 mm can
+vanish with `smooth_edges`; ask for a smaller radius to keep them.
+
+PaintPilot finds the parts of a model itself: beads, straps, teeth, feathers. It paints them all the way round, so
+colours are also right at the back. It finds holes too, such as eye sockets and nostrils, up to their rim. For a big model, ask for a second round afterwards: "check the whole model with
+find_half_painted and repair what is wrong".
+
+## Paint by hand in the viewer
+
+`paintpilot web path/to/project.3mf`, or the viewer beside the MCP server. Choose a tool and
+a colour and click. Drag turns, right drag moves, the wheel zooms, Shift and drag draws a brush
+line or a lasso. *Reach* limits how far a smart fill may spread. *Follow AI* shows the view that Claude uses.
+Hand strokes and AI strokes share one undo history.
+
+## Good to know
+
+- There are three kinds of paint. **Parts** (a bead, a feather) get one colour each. **Streaking**, ragged streaks
+  along folds or barbs, is made when you ask for it ("streak the coat with dark colours") and left alone by the clean-up tools. **Patterns** such as camouflage follow no shape, so you have to say where they go.
+- Ask Claude to `inspect` before you call a model finished: it looks at close-ups of nearly all of the visible surface.
+- Smart fill follows the same rule as PrusaSlicer's: it stops at sharp edges. On organic models it
+  leaks at 30 degrees; use a smaller angle, a reach limit, or the lasso.
+- On-screen colours of mixes are the ones PrusaSlicer shows (an estimate when it is not installed). Plastic can look different. Print a small test piece before you rely on one.
+- PrusaSlicer 3.0 cannot open 2.x projects. `import_v2_paint` copies the paint when the mesh is the same.
+- The 3.0 file format belongs to a beta and can change. Run `uv run pytest -m slicer` after an update.
+
+## How it is built
+
+| File | Does |
+|---|---|
+| [codec.py](src/paintpilot/codec.py) | paint strings to split trees and back |
+| [project3.py](src/paintpilot/project3.py), [project2.py](src/paintpilot/project2.py) | 3.0 reader and writer, 2.x reader |
+| [kernels.py](src/paintpilot/kernels.py), [paint.py](src/paintpilot/paint.py), [mesh.py](src/paintpilot/mesh.py) | fills, brush, lasso, triangle splitting |
+| [parts.py](src/paintpilot/parts.py), [parttools.py](src/paintpilot/parttools.py) | finding parts, painting by part |
+| [hollows.py](src/paintpilot/hollows.py) | finding holes |
+| [raised.py](src/paintpilot/raised.py) | finding raised details, such as barnacles and buttons |
+| [links.py](src/paintpilot/links.py), [tour.py](src/paintpilot/tour.py) | parts that run on into each other; close-ups that cover the whole model |
+| [grain.py](src/paintpilot/grain.py) | making streaks along the relief |
+| [streaks.py](src/paintpilot/streaks.py) | recognising deliberate streaks, so tools leave them alone |
+| [score.py](tools/score.py) | measuring part recognition against painted models |
+| [view.py](src/paintpilot/view.py) | pictures and picking, on the CPU |
+| [session.py](src/paintpilot/session.py) | all operations, undo, save |
+| [mcp_server.py](src/paintpilot/mcp_server.py), [web.py](src/paintpilot/web.py) | the two front ends |
+| [chat.py](src/paintpilot/chat.py), [views_of_spots.py](src/paintpilot/views_of_spots.py) | the chat beside the model, and what the agent sees of a marked spot |
+| [leftovers.py](src/paintpilot/leftovers.py), [aftercare.py](src/paintpilot/aftercare.py) | the check after a message, variations, names |
+| [memory.py](src/paintpilot/memory.py), [library.py](src/paintpilot/library.py) | what is kept per project; your filaments and looks |
+| [printers.py](src/paintpilot/printers.py) | the printers PrusaSlicer knows, and the choice for a new project |
+| [strip.py](src/paintpilot/strip.py) | the colour test |
+| [mixing.py](src/paintpilot/mixing.py) | which mix comes closest to a colour, asked from PrusaSlicer |
+| [slicer.py](src/paintpilot/slicer.py) | PrusaSlicer 3.0 on the command line, with its own settings folder |
+
+PaintPilot keeps its own data in `~/Library/Application Support/PaintPilot` on macOS; `PAINTPILOT_DATA` names another folder.
+
+## Licence and helping out
+
+[MIT](LICENSE). PaintPilot contains no PrusaSlicer code, and is not made or approved by Prusa Research or Anthropic.
+The viewer includes [three.js](https://threejs.org/) (MIT).
+
+Bug reports and ideas are welcome as [issues](https://github.com/waldo1001/waldo.PaintPilot/issues). [CONTRIBUTING.md](CONTRIBUTING.md) says how a
+change gets in, and [AGENTS.md](AGENTS.md) is where an agent starts.

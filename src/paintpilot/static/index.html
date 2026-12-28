@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PaintPilot</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: dark; --bg:#17191d; --panel:#20242a; --line:#343a43; --text:#e8eaed; --soft:#9aa3af; --on:#ff8a1f; }
+  * { box-sizing: border-box; }
+  body { margin:0; height:100vh; display:grid; grid-template-columns: 1fr 380px; background:var(--bg); color:var(--text); font:13px/1.45 system-ui, sans-serif; }
+  #stage { position:relative; min-width:0; overflow:hidden; }
+  canvas { display:block; touch-action:none; }
+  aside { background:var(--panel); border-left:1px solid var(--line); display:flex; flex-direction:column; min-height:0; }
+  section { padding:12px 14px; border-bottom:1px solid var(--line); }
+  h1 { font-size:15px; margin:0; } h2 { font-size:11px; margin:0 0 8px; color:var(--soft); text-transform:uppercase; letter-spacing:.06em; font-weight:600; }
+  #file { color:var(--soft); overflow-wrap:anywhere; }
+  .row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+  button { background:#2b3038; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:5px 9px; font:inherit; cursor:pointer; }
+  button:hover { border-color:var(--soft); } button[aria-pressed=true] { border-color:var(--on); box-shadow:inset 0 0 0 1px var(--on); }
+  button:focus-visible, input:focus-visible { outline:2px solid var(--on); outline-offset:1px; }
+  #palette button { display:grid; grid-template-columns:18px 1fr auto; gap:8px; width:100%; text-align:left; margin-bottom:4px; align-items:center; }
+  .chip { width:18px; height:18px; border-radius:4px; border:1px solid #0008; }
+  small { color:var(--soft); }
+  label { display:grid; grid-template-columns:70px 1fr 54px; gap:8px; align-items:center; margin-top:8px; }
+  input[type=range] { width:100%; accent-color:var(--on); }
+  #log { flex:1; overflow:auto; border-bottom:0; } #log ol { margin:0; padding:0; list-style:none; }
+  #log li { padding:4px 0; border-bottom:1px solid #2a2f37; display:grid; grid-template-columns:12px 1fr auto; gap:8px; align-items:baseline; }
+  #log li.off { opacity:.4; text-decoration:line-through; } .dot { width:10px; height:10px; border-radius:50%; }
+  #message { position:absolute; left:12px; bottom:12px; background:#000b; padding:6px 10px; border-radius:6px; max-width:70%; }
+  #message:empty { display:none; } #help { position:absolute; left:12px; top:10px; color:#374151; background:#eceef1cc; padding:2px 6px; border-radius:4px; pointer-events:none; }
+  [hidden] { display:none !important; }
+  #top { display:grid; gap:8px; } #top .row { flex-wrap:nowrap; } #top h1 { flex:1; }
+  #save.unsaved { border-color:var(--on); } #save.unsaved::before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--on); margin-right:6px; }
+  nav { display:flex; border-bottom:1px solid var(--line); } nav button { flex:1; border:0; border-radius:0; background:none; color:var(--soft); padding:9px; border-bottom:2px solid transparent; }
+  nav button[aria-pressed=true] { box-shadow:none; color:var(--text); border-bottom-color:var(--on); }
+  .page { flex:1; min-height:0; display:flex; flex-direction:column; overflow:auto; }
+  #talk { flex:1; overflow:auto; border:0; display:flex; flex-direction:column; gap:10px; padding:14px; }
+  .said { max-width:88%; padding:8px 11px; border-radius:12px; white-space:pre-wrap; overflow-wrap:anywhere; font-size:14px; }
+  .said.you { align-self:flex-end; background:#38404b; } .said.paintpilot { align-self:flex-start; background:#292e36; }
+  .said.failed { border:1px solid #d9534f; } .said.gone { opacity:.45; }
+  .said small { display:block; margin-top:4px; } .said button { padding:2px 7px; font-size:12px; margin-top:6px; }
+  .code { display:inline-block; width:12px; height:12px; border-radius:3px; border:1px solid #0008; vertical-align:-1px; margin-right:3px; }
+  .working::before { content:""; display:inline-block; width:9px; height:9px; margin-right:7px; border-radius:50%; background:var(--on); animation:beat 1.1s infinite alternate; }
+  @keyframes beat { from { opacity:.25 } } @media (prefers-reduced-motion:reduce) { .working::before { animation:none } }
+  #write { border-top:1px solid var(--line); border-bottom:0; } textarea { width:100%; resize:none; height:68px; background:#17191d; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px; font:14px/1.4 system-ui,sans-serif; }
+  textarea:focus-visible, select:focus-visible { outline:2px solid var(--on); }
+  #write .row { margin-top:8px; justify-content:space-between; } #send { background:var(--on); color:#1b1206; border-color:var(--on); font-weight:600; padding:6px 16px; }
+  select { background:#2b3038; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:5px; font:inherit; }
+  .spot { display:inline-flex; gap:6px; align-items:center; background:#7a1f7a; color:#fff; border-radius:12px; padding:2px 9px; margin:0 6px 7px 0; font-size:12px; border:0; }
+  .pin { position:absolute; left:0; top:0; width:22px; height:22px; margin:-11px 0 0 -11px; border-radius:50%; border:3px solid #ff2bff; background:#fff3; color:#fff; font:700 12px/16px system-ui; text-align:center; text-shadow:0 0 3px #000,0 0 3px #000; pointer-events:none; }
+  .pin.away { opacity:.3; }
+  #strip { display:flex; gap:4px; flex-wrap:wrap; } #strip .chip { width:22px; height:22px; } #strip .mix { border-radius:50%; }
+  #palette .line { display:flex; gap:6px; margin-bottom:4px; } #palette .line button { margin:0; flex:1; } #palette input[type=color] { flex:none; }
+  input[type=color] { width:32px; height:30px; padding:2px; background:#2b3038; border:1px solid var(--line); border-radius:6px; cursor:pointer; }
+  #recipes button { display:grid; grid-template-columns:18px 1fr auto; gap:8px; width:100%; text-align:left; margin-top:4px; align-items:center; }
+  #start { position:absolute; inset:0; display:grid; place-content:center; gap:10px; text-align:center; color:#374151; background:#eceef1; } #start button { color:#e8eaed; text-align:left; } #start button.main { text-align:center; padding:10px; }
+  #log { flex:none; }
+  button:disabled { opacity:.5; cursor:default; } #out button { flex:1; }
+  #sinceRow { position:absolute; right:12px; top:10px; display:flex; gap:8px; align-items:center; background:#20242ae6; padding:6px 8px 6px 11px; border-radius:8px; } #sinceRow select { max-width:240px; }
+  #sides { position:absolute; inset:0; pointer-events:none; }
+  #cut { position:absolute; top:0; bottom:0; width:28px; margin-left:-14px; cursor:ew-resize; pointer-events:auto; touch-action:none; outline:none; }
+  #cut::before { content:""; position:absolute; left:13px; top:0; bottom:0; width:2px; background:var(--on); } #cut::after { content:"\2194"; position:absolute; left:0; top:50%; width:28px; height:28px; margin-top:-14px; border-radius:50%; background:var(--on); color:#1b1206; text-align:center; font:700 16px/27px system-ui; }
+  #cut:focus-visible::after { box-shadow:0 0 0 3px #fff; }
+  #choices { position:absolute; inset:0; display:grid; pointer-events:none; } #choices > div { border:1px solid #c5cad2; display:flex; align-items:end; justify-content:center; padding:10px; min-width:0; }
+  .pick { pointer-events:auto; display:flex; gap:8px; align-items:center; background:#20242ae6; border-radius:8px; padding:6px 6px 6px 12px; } .pick button { background:var(--on); color:#1b1206; border-color:var(--on); font-weight:600; }
+  #printerBox { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:min(420px,90%); box-sizing:border-box; display:grid; gap:10px; background:#20242a; padding:18px; border-radius:12px; box-shadow:0 8px 40px #0006; z-index:5; } #printerBox[hidden] { display:none; } #printerBox p { margin:0; color:#aab2bd; } #printerBox label { display:grid; grid-template-columns:70px 1fr; align-items:center; } #printerBox select { min-width:0; } #printerGo { background:#ff8a1f; color:#111; border-color:#ff8a1f; font-weight:600; }
+  #review { position:absolute; left:50%; bottom:14px; transform:translateX(-50%); display:flex; gap:6px; align-items:center; background:#20242af2; padding:7px 8px 7px 13px; border-radius:10px; white-space:nowrap; } #reviewText { margin-right:6px; }
+  .pin.doubt { width:46px; height:46px; margin:-23px 0 0 -23px; background:none; }
+  #quick { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px; } #quick button { padding:2px 9px; font-size:12px; border-radius:12px; } #quick .name { border-style:dashed; color:var(--soft); }
+  .photo { padding:0; border-radius:6px; overflow:hidden; margin:0 6px 7px 0; vertical-align:middle; } .photo img { display:block; height:52px; } .said img { display:block; max-width:100%; border-radius:6px; margin-bottom:6px; }
+  .said .doubts { border-color:var(--on); }
+  body.drop::after { content:"Drop a picture to paint from"; position:fixed; inset:12px; border:3px dashed var(--on); border-radius:14px; display:grid; place-items:center; background:#17191dd0; font-size:22px; pointer-events:none; }
+  .line { display:flex; gap:8px; align-items:center; margin-top:6px; } .spool span:not(.chip) { flex:1; overflow-wrap:anywhere; } .spool select { max-width:96px; }
+  input[type=text] { flex:1; min-width:0; background:#17191d; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font:inherit; }
+  #print p { margin:8px 0; } #print .big { font-size:22px; margin-bottom:0; } table { width:100%; border-collapse:collapse; } th { text-align:left; font-weight:400; color:var(--soft); } td, th { padding:4px 0; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums; }
+  .side { position:absolute; bottom:52px; margin:0 20px; padding:3px 10px; border-radius:6px; background:#20242ae6; font-weight:600; }
+</style>
+<div id="stage"><div id="help"></div><div id="message" role="status"></div>
+  <div id="sides" hidden><span class="side" id="sideBefore">Before</span><span class="side" id="sideAfter">After</span>
+    <div id="cut" role="slider" tabindex="0" aria-label="Border between before and after" aria-valuemin="0" aria-valuemax="100"></div></div>
+  <div id="choices" hidden></div>
+  <div id="review" hidden><span id="reviewText"></span><button id="reviewFix" title="Give it the colour around it">Fix it</button><button id="reviewFine">It is fine</button><button id="reviewNext">Next</button><button id="reviewAll">Fix all</button><button id="reviewClose" aria-label="Stop looking">×</button></div>
+  <div id="sinceRow" hidden>Before <select id="since" aria-label="Compare with the model before"></select></div>
+  <div id="start" hidden><h1>Open a model to paint</h1><button class="main" id="openFirst">Open an STL, OBJ or PrusaSlicer 3.0 project...</button><div id="recent" style="display:grid;gap:6px"></div></div>
+  <div id="printerBox" role="dialog" aria-labelledby="printerTitle" hidden><h1 id="printerTitle">Which printer is this for?</h1><p>For <b id="printerFile"></b>. You can change filaments later in PrusaSlicer.</p>
+    <label>Printer <select id="printer"></select></label><label>Layers <select id="layer"></select></label><label>Filament <select id="spool"></select></label>
+    <p>Only printers that can change filament are listed. For another nozzle or your own profile, make the project in PrusaSlicer and open that.</p>
+    <div class="row"><button id="printerCancel">Cancel</button><button id="printerGo">Start painting</button></div></div></div>
+<aside>
+  <section id="top">
+    <div class="row"><h1>PaintPilot</h1><button id="open">Open...</button><button id="undo">Undo</button><button id="redo">Redo</button><button id="save">Save</button></div>
+    <div class="row" id="out"><button id="compare" aria-pressed="false" title="Slide between the old and the new paint">Before / after</button><button id="slicer" title="Saves the paint, then opens the model in PrusaSlicer 3.0">Open in PrusaSlicer</button></div>
+    <div id="file">Waiting for a project...</div><div id="strip" title="Squares are filaments, circles are mixes"></div>
+  </section>
+  <nav id="tabs"><button data-page="chat" hidden>Chat</button><button data-page="hand">By hand, colours</button><button data-page="print">Print</button></nav>
+  <div class="page" id="chat" hidden>
+    <section id="talk" aria-live="polite"></section>
+    <section id="write">
+      <div id="quick"></div><div id="spots"></div>
+      <textarea id="text" aria-label="Your message" placeholder="Make the belt dark brown..."></textarea>
+      <div class="row"><span><select id="model" aria-label="Model"></select> <button id="attach" title="Give a picture as an example. You can also drop or paste one.">Picture...</button><input id="files" type="file" accept="image/*" multiple hidden></span><span><button id="stop" hidden>Stop</button> <button id="send">Send</button></span></div>
+    </section>
+  </div>
+  <div class="page" id="hand">
+    <section><h2>Tool</h2>
+      <div class="row" id="tools"></div>
+      <label id="angleRow">Angle <input id="angle" type="range" min="0" max="90" value="30"><output id="angleOut">30°</output></label>
+      <label id="reachRow">Reach <input id="reach" type="range" min="0" max="60" value="0"><output id="reachOut">no limit</output></label>
+      <label id="radiusRow">Radius <input id="radius" type="range" min="0.2" max="15" step="0.1" value="2"><output id="radiusOut">2 mm</output></label>
+      <div class="row" style="margin-top:10px"><button id="follow" aria-pressed="false">Follow AI</button></div>
+    </section>
+    <section><h2>Paint with</h2><div id="palette"></div></section>
+    <section><h2>Mix a colour</h2>
+      <div class="row"><input type="color" id="wanted" value="#7A4A2B" aria-label="Wanted colour"><button id="match">Find the best mix</button></div><div id="recipes"></div>
+    </section>
+    <section><h2>My filaments</h2><div class="row" style="flex-wrap:nowrap"><input type="color" id="spoolColor" value="#2F6B3A" aria-label="Filament colour"><input type="text" id="spoolName" placeholder="Prusament Jungle Green" aria-label="Filament name"><button id="addSpool">Add</button></div><div id="spools"></div></section>
+    <section><h2>Same look for a kit</h2><div class="row" style="flex-wrap:nowrap"><input type="text" id="lookName" placeholder="Captain" aria-label="Name of the look"><button id="saveLook">Save this look</button></div><div id="looks"></div></section>
+    <section id="log"><h2>Operations</h2><ol></ol></section>
+  </div>
+  <div class="page" id="print" hidden>
+    <section><h2>Time and filament</h2><button id="slice">Check the print</button><div id="report"></div></section>
+    <section><h2>Details too small to print</h2><button id="thin">Look for them</button><div id="thinFound"></div></section>
+    <section><h2>Real colours of the mixes</h2><p>The screen only predicts a mix. This makes a small print with one block per mix.</p><button id="colourTest">Make a colour test</button><div id="blocks"></div></section>
+  </div>
+</aside>
+<script type="importmap">{"imports":{"three":"/static/three/three.module.js"}}</script>
+<script type="module" src="/static/app.js"></script>
+</html>

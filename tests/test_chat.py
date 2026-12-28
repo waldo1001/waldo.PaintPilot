@@ -1,0 +1,322 @@
+import base64
+import io
+import json
+import sys
+import time
+
+import pytest
+from conftest import MMU, cube, write_project3
+from PIL import Image
+from starlette.testclient import TestClient
+
+from paintpilot import chat as chats
+from paintpilot import web
+from paintpilot.session import Session
+
+CAMERA = {"azimuth": 0, "elevation": 0, "target": [180, 180, 10], "scale": 20, "width": 640, "height": 480}
+
+# Stands in for Claude Code: keeps what it was told, says one step, waits when asked to, answers.
+AGENT = """#!{python}
+import json, sys, time
+told = json.loads(sys.stdin.readline())
+open({log!r}, "a").write(json.dumps({{"arguments": sys.argv[1:], "content": told["message"]["content"]}}) + "\\n")
+text = told["message"]["content"][-1]["text"]
+def say(x): print(json.dumps(x), flush=True)
+say({{"type": "system", "session_id": "abc"}})
+say({{"type": "assistant", "message": {{"content": [{{"type": "tool_use", "name": "mcp__paintpilot__match_color", "input": {{}}}}]}}}})
+if "wait" in text: time.sleep(60)
+if "break" in text: sys.exit("not signed in")
+say({{"type": "result", "result": "Done, #FF0000.", "session_id": "abc", "is_error": False}})
+"""
+
+
+@pytest.fixture
+def app(tmp_path):
+    log, program = tmp_path / "told.jsonl", tmp_path / "claude"
+    program.write_text(AGENT.format(python=sys.executable, log=str(log)))
+    program.chmod(0o755)
+    session = Session()
+    session.open(write_project3(tmp_path / "a.3mf", [cube(cells=2)]))
+    talk = chats.Chat(session, chats.Claude(str(program)))
+    talk.tools_at = "http://127.0.0.1:8737/mcp"
+    with TestClient(web.build(session, talk), base_url="http://127.0.0.1:8737") as client:
+        client.session, client.told = session, lambda: [json.loads(x) for x in log.read_text().splitlines()]
+        yield client
+        talk.stop()
+
+
+def wait(app, busy=False):
+    for _ in range(200):
+        state = app.get("/api/chat").json()
+        if state["busy"] == busy and (not busy or state["messages"][-1]["steps"]):
+            return state
+        time.sleep(0.05)
+    raise AssertionError("the chat did not get ready")
+
+
+def send(app, text, **more):
+    return app.post("/api/chat", json={"do": "send", "text": text, "camera": CAMERA, **more})
+
+
+def test_a_marked_spot_reaches_the_agent_with_pictures_and_parts(app):
+    spot = app.post("/api/op", json={"op": "mark", "camera": CAMERA, "points": [[320, 240]]}).json()
+    assert spot["point"][1] == pytest.approx(170, abs=0.1) and spot["normal"] == [0, -1, 0]
+    assert "error" not in send(app, "make this red", spots=[spot]).json()
+    answer = wait(app)["messages"][-1]
+    assert answer["state"] == "done" and answer["text"] == "Done, #FF0000." and answer["steps"] == 1
+    *pictures, text = app.told()[0]["content"]
+    assert [p["type"] for p in pictures] == ["image", "image"]
+    assert Image.open(io.BytesIO(base64.b64decode(pictures[0]["source"]["data"]))).size == (800, 800)
+    assert "Spot 1" in text["text"] and "medium 1 (" in text["text"] and text["text"].endswith("make this red")
+
+
+def test_a_click_beside_the_model_marks_nothing(app):
+    answer = app.post("/api/op", json={"op": "mark", "camera": CAMERA, "points": [[2, 2]]})
+    assert answer.status_code == 400 and "beside" in answer.json()["error"]
+
+
+def test_the_conversation_goes_on(app):
+    send(app, "one"), wait(app), send(app, "two"), wait(app)
+    first, second = (t["arguments"] for t in app.told())
+    assert "--resume" not in first and second[second.index("--resume") + 1] == "abc"
+    assert second[second.index("--tools") + 1] == ""  # only the paint tools, nothing on this computer
+    assert "mcp__paintpilot__open_project" in second[second.index("--disallowedTools") + 1]
+
+
+def test_taking_a_message_back_restores_paint_and_colours(app):
+    s = app.session
+    s.fill_all(2)
+    mix = s.define_mix([(1, 0.5), (2, 0.5)])["id"]
+    before = s.palette.entries()
+    send(app, "paint"), wait(app)
+    s.fill_all(3)
+    s.define_mix([(1, 0.2), (2, 0.8)], mix_id=mix)
+    s.set_toolhead_color(1, "#123456")
+    new = s.define_mix([(3, 0.5), (4, 0.5)])["id"]
+    app.post("/api/chat", json={"do": "back", "message": 1})
+    assert set(s.paint.states) == {2} and s.palette.entries()[:-1] == before and s.palette.entries()[-1]["id"] == new
+    assert all(m["back"] for m in app.get("/api/chat").json()["messages"])
+    assert "error" in app.post("/api/chat", json={"do": "back", "message": 1}).json()
+    send(app, "again"), wait(app)
+    assert "took back all paint" in app.told()[-1]["content"][-1]["text"]
+
+
+def test_the_agent_hears_about_paint_by_hand(app):
+    send(app, "one"), wait(app)
+    app.session.fill_all(4)
+    send(app, "two"), wait(app)
+    assert "painted by hand" in app.told()[1]["content"][-1]["text"]
+
+
+def test_stop_and_go_on(app):
+    send(app, "wait please"), wait(app, busy=True)
+    assert "Still working" in send(app, "more").json()["error"]
+    app.post("/api/chat", json={"do": "stop"})
+    assert wait(app)["messages"][-1]["state"] == "stopped"
+    send(app, "two"), wait(app)
+    assert "stopped you" in app.told()[1]["content"][-1]["text"]
+
+
+def test_trouble_is_explained(app):
+    send(app, "break")
+    answer = wait(app)["messages"][-1]
+    assert answer["state"] == "failed" and "not signed in" in answer["text"]
+    assert "error" in send(app, " ").json()
+
+
+def test_claude_code_missing_leaves_no_half_message(app, tmp_path):
+    talk = chats.Chat(app.session, chats.Claude(str(tmp_path / "nothing")))
+    with pytest.raises(ValueError, match="not installed"):
+        talk.send("hello", [], None)
+    assert talk.state()["messages"] == [] and not talk.state()["busy"]
+
+
+def test_unsaved_paint_is_not_thrown_away(app, tmp_path):
+    other = write_project3(tmp_path / "b.3mf", [cube()])
+    assert not app.get("/api/state").json()["unsaved"]
+    app.session.fill_all(2)
+    assert app.get("/api/state").json()["unsaved"]
+    assert "not saved" in app.post("/api/op", json={"op": "open", "path": str(other)}).json()["error"]
+    app.post("/api/op", json={"op": "save"})
+    assert not app.get("/api/state").json()["unsaved"]
+    app.post("/api/op", json={"op": "open", "path": str(other)})
+    assert web.recent()[0] == str(other)
+
+
+def test_the_paint_tools_are_on_the_same_address(app):
+    asked = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "fill_all", "arguments": {"color": 5}}}
+    answer = app.post("/mcp", json=asked, headers={"accept": "application/json, text/event-stream"})
+    assert answer.status_code == 200 and set(app.session.paint.states) == {5}
+    strange = app.post("/mcp", json=asked, headers={"accept": "application/json", "origin": "https://evil.example"})
+    assert strange.status_code == 403
+
+
+def paint(app, color, x=320):
+    answer = app.post("/api/op", json={"op": "smart_fill", "camera": CAMERA, "points": [[x, 240]], "color": color})
+    assert "error" not in answer.json()
+
+
+def test_before_shows_the_paint_and_colours_of_then(app):
+    session = app.session
+    opened = app.get("/api/paint").content
+    paint(app, 1)
+    first = app.get("/api/paint").content
+    send(app, "make it blue"), wait(app)
+    session.brush(session.look("front"), [(500, 500)], 3, 3)  # splits triangles
+    session.set_toolhead_color(1, "#123456")
+    now = app.get("/api/paint").content
+    log, version = session.log(), session.version
+
+    then = app.get("/api/paint?before=1")
+    assert then.content[4:] == first[4:]  # the first number is the version
+    assert json.loads(then.headers["x-colors"])["1"] == "#FF0000" and then.headers["x-operation"] == "1"
+    assert app.get("/api/paint?before=open").content[4:] == opened[4:]
+    assert app.get("/api/paint").content == now and (session.log(), session.version) == (log, version)
+    assert app.post("/api/op", json={"op": "undo"}).json()["left_to_undo"] == 1
+    assert app.get("/api/paint").content[4:] == first[4:]
+
+
+def test_before_a_message_that_is_not_there(app):
+    assert app.get("/api/paint?before=9").status_code == 400
+    assert app.get("/api/paint?before=x").status_code == 400
+
+
+# ---------------------------------------------------------------- pictures, versions, looks, the check
+
+
+def png(color="#AA5500"):
+    data = io.BytesIO()
+    Image.new("RGB", (1600, 900), color).save(data, "PNG")
+    return "data:image/png;base64," + base64.b64encode(data.getvalue()).decode()
+
+
+def test_a_picture_goes_along(app):
+    assert "error" not in send(app, "", pictures=[png()]).json()
+    mine = wait(app)["messages"][0]
+    assert mine["text"] == "Paint it like this picture." and mine["pictures"][0].startswith("data:image/jpeg")
+    first, text = app.told()[0]["content"]
+    assert max(Image.open(io.BytesIO(base64.b64decode(first["source"]["data"]))).size) == 1200
+    assert "come from him" in text["text"]
+    assert "not a picture" in send(app, "x", pictures=["data:image/png;base64,AAAA"]).json()["error"]
+
+
+def test_a_lost_conversation_is_told_again(app, tmp_path):
+    send(app, "make the lid red"), wait(app)
+    program = tmp_path / "claude"
+    program.write_text(program.read_text().replace('say({"type": "system"', 'if "--resume" in sys.argv: print("No conversation found with session ID", file=sys.stderr); sys.exit(1)\nsay({"type": "system"', 1))
+    send(app, "and the box blue")
+    answer = wait(app)["messages"][-1]
+    assert answer["state"] == "done" and len(app.told()) == 3
+    again = app.told()[-1]
+    assert "--resume" not in again["arguments"] and "He: make the lid red" in again["content"][-1]["text"]
+    assert again["content"][-1]["text"].endswith("and the box blue")
+
+
+def test_picking_a_variation_in_the_page(app):
+    app.session.fill_all(1)
+    app.session.propose([{"name": "Blue", "recolor": [{"over": 1, "to": 3}]}, {"name": "White", "recolor": [{"over": 1, "to": 4}]}])
+    assert [v["name"] for v in app.get("/api/state").json()["variations"]] == ["Blue", "White"]
+    shown = app.get("/api/paint?variation=1")
+    assert shown.status_code == 200 and shown.content != app.get("/api/paint").content
+    assert app.get("/api/paint?variation=7").status_code == 400
+    assert app.post("/api/op", json={"op": "pick_variation", "number": 0}).json() == {"picked": "Blue"}
+    assert set(app.session.paint.states) == {3} and app.get("/api/state").json()["variations"] == []
+    send(app, "next"), wait(app)
+    assert 'picked the variation "Blue"' in app.told()[-1]["content"][-1]["text"]
+
+
+def test_the_check_runs_after_a_message_that_painted(app, monkeypatch):
+    doubt = {"triangle": 0, "color": 2, "beside": 3, "mm2": 1.0, "point": [0, 0, 0]}
+    monkeypatch.setattr(app.session, "check", lambda **_: {"repaired": 4, "doubts": [doubt, doubt]})
+    send(app, "wait please"), wait(app, busy=True)
+    app.post("/api/chat", json={"do": "stop"}), wait(app)
+    send(app, "only look")
+    assert not wait(app)["messages"][-1]["doubts"]
+
+    start = chats.Claude.start
+
+    def painting(self, *arguments):
+        process = start(self, *arguments)
+        app.session.fill_all(2)
+        return process
+
+    monkeypatch.setattr(chats.Claude, "start", painting)
+    send(app, "paint")
+    answer = wait(app)["messages"][-1]
+    assert answer["repaired"] == 4 and len(answer["doubts"]) == 2
+    app.post("/api/chat", json={"do": "doubts", "message": answer["id"], "which": [0], "fix": False})
+    assert len(app.get("/api/chat").json()["messages"][-1]["doubts"]) == 1
+    fixed = []
+    monkeypatch.setattr(app.session, "fix_doubts", lambda doubts: fixed.append(doubts) or {})
+    app.post("/api/chat", json={"do": "doubts", "message": answer["id"], "which": [0], "fix": True})
+    assert fixed == [[doubt]] and app.get("/api/chat").json()["messages"][-1]["doubts"] == []
+
+
+def test_a_look_goes_to_the_agent_with_its_pictures(app):
+    app.session.fill_all(2)
+    assert app.post("/api/op", json={"op": "save_look", "name": "Kit"}).json() == {"looks": ["Kit"]}
+    send(app, "", look="Kit"), wait(app)
+    content = app.told()[0]["content"]
+    assert [c["type"] for c in content] == ["image", "image", "text"] and 'the look "Kit"' in content[-1]["text"]
+    assert "no look" in send(app, "", look="Other").json()["error"] and not app.get("/api/chat").json()["busy"]
+
+
+def test_names_reach_the_agent(app):
+    app.session.fill_all(2)
+    app.session.name_thing("block", "medium", [1])
+    assert app.get("/api/state").json()["names"] == ["block"]
+    send(app, "make the block red"), wait(app)
+    assert "block = medium 1 (now mostly colour 2)" in app.told()[0]["content"][-1]["text"]
+    app.post("/api/op", json={"op": "forget_name", "name": "block"})
+    assert app.get("/api/state").json()["names"] == []
+
+
+def test_the_print_check_uses_unsaved_paint(app, monkeypatch):
+    from paintpilot import slicer
+
+    seen = []
+
+    def report(copy):
+        other = Session()
+        other.open(copy)
+        seen.append(set(other.paint.states))
+        return {"time": "1h"}
+
+    monkeypatch.setattr(slicer, "print_report", report)
+    app.session.fill_all(4)
+    app.post("/api/print", json={})
+    for _ in range(100):
+        told = app.get("/api/print").json()
+        if not told["busy"]:
+            break
+        time.sleep(0.05)
+    assert told["error"] is None and told["result"] == {"time": "1h"} and seen == [{4}] and not told["old"] and app.session.unsaved()
+    app.session.fill_all(3)
+    assert app.get("/api/print").json()["old"]
+
+
+def test_an_stl_gets_a_project_beside_it_once(app, tmp_path, monkeypatch, some_printers):
+    from paintpilot import slicer
+
+    model, made = tmp_path / "Skull.STL", []
+    model.write_bytes(b"solid")
+
+    def create(mesh, output, *settings):
+        made.append((mesh, *settings))
+        write_project3(output, [cube()])
+
+    monkeypatch.setattr(slicer, "create_project", create)
+    asked = app.post("/api/op", json={"op": "open", "path": str(model)}).json()
+    assert asked["choose_printer"] == str(model) and asked["printer"] is None and not made
+    assert "a.3mf" in app.get("/api/state").json()["project"]["path"]  # nothing changed yet
+    told = app.post("/api/op", json={"op": "printer_options", "printer": MMU}).json()
+    done = app.post("/api/op", json={"op": "open", "path": str(model), "setup": {k: told[k] for k in ("printer", "layer", "filament")}}).json()
+    assert done["path"] == str(tmp_path / "Skull-painted.3mf") and done["made"] and made == [(str(model), MMU, "0.20mm SPEED @MK4S 0.4", "no tool", "Generic PLA@MK4S 0.4", 1.0)]
+    app.session.fill_all(3)
+    app.post("/api/op", json={"op": "save"})
+    again = app.post("/api/op", json={"op": "open", "path": str(model)}).json()
+    assert not again["made"] and len(made) == 1 and set(app.session.paint.states) == {3}
+    assert model.read_bytes() == b"solid" and web.recent()[0] == done["path"]
+    (tmp_path / "empty.stl").write_bytes(b"")
+    for name, told in (("empty.stl", "is empty"), ("nothing.stl", "does not exist")):
+        assert told in app.post("/api/op", json={"op": "open", "path": str(tmp_path / name)}).json()["error"]

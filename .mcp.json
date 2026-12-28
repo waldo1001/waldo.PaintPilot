@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "paintpilot": {
+      "command": "uv",
+      "args": ["run", "--quiet", "paintpilot", "mcp"]
+    }
+  }
+}

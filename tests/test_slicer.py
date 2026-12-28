@@ -1,0 +1,86 @@
+"""Against the installed PrusaSlicer 3.0: our file loads, survives a save, and prints as painted.
+
+Skipped when the slicer is absent. Deselect with ``-m "not slicer"``.
+"""
+
+import re
+
+import numpy as np
+import pytest
+from conftest import cube
+
+from paintpilot import project3, slicer
+from paintpilot.session import Session
+
+pytestmark = [pytest.mark.slicer, pytest.mark.skipif(not slicer.available(), reason="PrusaSlicer 3.0 is not installed")]
+
+
+def write_stl(path, vertices, triangles):
+    record = np.zeros(len(triangles), np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")]))
+    record["v"] = vertices[triangles]
+    path.write_bytes(b"\0" * 80 + np.uint32(len(triangles)).tobytes() + record.tobytes())
+    return str(path)
+
+
+@pytest.fixture(scope="module")
+def painted(tmp_path_factory):
+    """A 20 mm cube: toolhead 1 below, 3 in the middle, a mix of 2 and 4 on top, a green spot of 5 in front."""
+    folder = tmp_path_factory.mktemp("slicer")
+    session = Session()
+    session.create(write_stl(folder / "cube.stl", *cube(cells=3)), str(folder / "cube.3mf"))
+    mix = session.define_mix([(2, 0.5), (4, 0.5)])["id"]
+    session.fill_all(1)
+    session.height_band(6, 12, 3)
+    session.height_band(12, 25, mix)
+    front = session.look("front")
+    session.brush(front, [(500, 500)], 5, 2.0)
+    session.save()
+    return folder, session, mix
+
+
+def test_the_slicer_keeps_paint_and_mix_when_it_saves(painted):
+    folder, session, mix = painted
+    again = str(folder / "again.3mf")
+    slicer.run([session.project.path, "--export-3mf"], again, 600)
+    ours, theirs = project3.read(session.project.path), project3.read(again)
+    assert theirs.parts[0].paint == ours.parts[0].paint and len(ours.parts[0].paint) > 20
+    assert [m["id"] for m in theirs.mixes] == [mix]
+
+
+def outer_walls(path):
+    """(x, y, z, toolhead) of the middle of every outer wall move."""
+    x = y = z = 0.0
+    tool, kind, found = 1, "", []
+    for line in open(path, errors="replace"):
+        if line.startswith(";TYPE:"):
+            kind = line[6:].strip()
+        elif re.match(r"T\d", line):
+            tool = int(line[1]) + 1
+        elif line.startswith(("G0 ", "G1 ")):
+            d = {k: float(v) for k, v in re.findall(r"([XYZE])(-?[\d.]+)", line)}
+            nx, ny, z = d.get("X", x), d.get("Y", y), d.get("Z", z)
+            if kind == "External perimeter" and d.get("E", 0) > 0 and np.hypot(nx - x, ny - y) > 0.5:
+                found.append(((x + nx) / 2, (y + ny) / 2, z, tool))
+            x, y = nx, ny
+    return np.array(found)
+
+
+def test_gcode_prints_the_painted_colours(painted):
+    folder, session, mix = painted
+    target = str(folder / "cube.gcode")
+    result = slicer.slice_check(session.project.path, target)
+    assert set(result["tool_changes"]) == {1, 2, 3, 4, 5}
+    walls = outer_walls(target)
+    low, high = session.mesh.bounds
+    side = np.abs(walls[:, 0] - low[0]) < 0.4  # the left face, away from the spot on the front
+    z, tool = walls[side, 2], walls[side, 3]
+    assert set(tool[(z > 0.5) & (z < 5.5)]) == {1}
+    assert set(tool[(z > 6.5) & (z < 11.5)]) == {3}
+    top = (z > 12.5) & (z < 19.5)
+    by_layer = [set(tool[top & (z == height)]) for height in np.unique(z[top])]
+    assert len(by_layer) > 25 and all(len(tools) == 1 for tools in by_layer)
+    order = [tools.pop() for tools in by_layer]
+    assert set(order) == {2, 4} and 0.4 < order.count(2) / len(order) < 0.6
+    assert max(len(run) for run in re.findall(r"2+|4+", "".join(str(int(t)) for t in order))) <= 2
+    front = np.abs(walls[:, 1] - low[1]) < 0.4
+    assert 5 in walls[front, 3]
