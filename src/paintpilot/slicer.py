@@ -27,6 +27,10 @@ class SlicerError(RuntimeError):
     pass
 
 
+class ByHand(SlicerError):
+    """PrusaSlicer has to be used by hand. The text says what went wrong, and is empty when nothing did."""
+
+
 def _version(text: str) -> tuple | None:
     """PrusaSlicer-3.0.0-beta1 becomes a key that sorts: an alpha before a beta, a release candidate before the release."""
     found = re.match(r"PrusaSlicer-(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|rc)(\d*))?", text)
@@ -228,21 +232,45 @@ def show(project: str) -> dict:
     only the shape and the paint numbers: filament colours and mixes are gone, so everything is printed wrong. Only its
     own menu opens a project as a project.
     """
-    by_hand = f"Open {project} there with File, Open project."
-    if sys.platform != "darwin" or not available():
-        raise SlicerError(f"PrusaSlicer 3.0 cannot be started from here. {by_hand}")
+    if sys.platform != "darwin":
+        raise ByHand("")
+    if not available():
+        raise ByHand("PrusaSlicer 3.0 cannot be started from here.")
     started = _window() is None
     if started:
         subprocess.run(["open", "-a", find().split("/Contents/")[0]], check=True, timeout=30)
         if not _ready():
-            raise SlicerError(f"PrusaSlicer did not get ready. {by_hand}")
+            raise ByHand("PrusaSlicer did not get ready.")
     try:
         loading = _open_by_menu(project)
     except SlicerError as error:
-        raise SlicerError(f"{error} {by_hand}") from error
+        raise ByHand(str(error)) from error
     except subprocess.TimeoutExpired as error:
-        raise SlicerError(f"PrusaSlicer did not answer. {by_hand}") from error
+        raise ByHand("PrusaSlicer did not answer.") from error
     return {"shown": project, "started": started, "loading": loading}
+
+
+def reveal(path: str) -> None:
+    """Show a file in the file manager of the system. On Linux its folder, because file managers differ."""
+    program = None
+    if sys.platform == "darwin":
+        command = ["open", "-R", path]
+    elif sys.platform == "win32":
+        # One string: as a list Python quotes the whole argument, which Explorer does not read. A path holds no quote.
+        command = f'explorer /select,"{path}"'
+        program = os.path.join(os.environ.get("SystemRoot") or r"C:\Windows", "explorer.exe")  # not one from this folder
+    else:
+        command = ["xdg-open", os.path.dirname(path)]
+    failed = f"The folder could not be opened. The file is {path}"
+    try:
+        shown = subprocess.Popen(command, executable=program, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        code = shown.wait(10)
+    except subprocess.TimeoutExpired:
+        return  # a file manager that stays open
+    except OSError as error:
+        raise SlicerError(failed) from error
+    if code and sys.platform != "win32":  # Explorer ends with 1 also when it worked
+        raise SlicerError(failed)
 
 
 def create_project(

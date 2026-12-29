@@ -14,6 +14,7 @@ Tested with **PrusaSlicer 3.0.0-beta1**. Times are from a Mac with Apple silicon
 | A new user on a Mac: install from GitHub, open an STL, one sentence in the chat, save, slice | Works. The sentence took 32 s on a small made-up chest |
 | Windows | The automatic tests, also with the real PrusaSlicer 3.0.0-beta1: make a project, paint, mix, save and slice. Claude Code only as a stand-in. Nobody has used it there yet |
 | Linux | The automatic tests, without PrusaSlicer: there it is a Flatpak only, which does not work with PaintPilot yet. Nobody has used it there yet |
+| *Open in PrusaSlicer* by hand (Windows, Linux, and a Mac without the menu way) | The page was used in headless Chrome on a Mac with the system made up. The steps were not tried with a real PrusaSlicer, and no file manager was started |
 
 ## Known limits
 
