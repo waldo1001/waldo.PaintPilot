@@ -18,6 +18,10 @@ and nobody has used it there yet. It slices, but **nothing was printed with it y
 
 ## Install and start
 
+**On Windows, the short way:** open [PaintPilot.bat](https://github.com/waldo1001/waldo.PaintPilot/blob/main/PaintPilot.bat), press *Download raw file* (the arrow at the top right of the
+file), and double-click it. It installs uv when that is missing, after asking, and starts PaintPilot. Windows may warn about a downloaded file: choose
+*More info*, *Run anyway*. You still need steps 2 and 3 for the chat and for STL files.
+
 You need Windows, Linux, or a Mac with Apple silicon (M1 or newer). On an Intel Mac it cannot be installed: a library it needs has no version for it.
 
 1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/), a small program that brings Python and everything else along.
