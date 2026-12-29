@@ -61,7 +61,7 @@ def _wanted(have, *wishes):
 def _last_used() -> tuple[str | None, str | None]:
     """The printer and filament that were last chosen in PrusaSlicer."""
     try:
-        told = json.loads(LAST_USED.read_text())
+        told = json.loads(LAST_USED.read_text(encoding="utf-8"))
         return told["hw_config"]["config_name"], (told.get("material_ids") or [None])[0]
     except (OSError, ValueError, KeyError, TypeError):
         return None, None
