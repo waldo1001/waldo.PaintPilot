@@ -89,7 +89,7 @@ def test_a_damaged_file_is_called_damaged(tmp_path, entry, text):
     with zipfile.ZipFile(bad, "w") as z:
         for name, data in raw(good).items():
             z.writestr(name, text if name == entry else data)
-    with pytest.raises(PaintError, match="b.3mf is damaged"):
+    with pytest.raises(project3.ProjectError, match="b.3mf is damaged"):
         Session().open(str(bad))
 
 
@@ -98,7 +98,7 @@ def test_a_file_with_broken_bytes_is_called_damaged(tmp_path):
     data = bytearray(open(path, "rb").read())
     data[100:140] = bytes(40)
     (tmp_path / "a.3mf").write_bytes(data)
-    with pytest.raises(PaintError, match="is damaged"):
+    with pytest.raises(project3.ProjectError, match="is damaged"):
         Session().open(path)
 
 
