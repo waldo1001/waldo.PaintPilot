@@ -42,17 +42,17 @@ def test_existing_mix_is_named_and_advice_is_given(open_mesh):
 
 
 def test_the_project_to_ask_with_is_made_on_the_disk_where_it_stays(monkeypatch, tmp_path):
-    monkeypatch.setattr(slicer, "SETTINGS", str(tmp_path / "settings"))
+    monkeypatch.setenv("PAINTPILOT_SLICER_DATA", str(tmp_path / "settings"))
     monkeypatch.setattr(slicer, "create_project", lambda mesh, made: open(made, "wb").close())
     move = os.replace
 
     def only_here(source, target):  # Windows and Linux cannot move a file to another disk
-        if not str(source).startswith(slicer.SETTINGS):
+        if not str(source).startswith(slicer.settings_folder()):
             raise OSError(18, "Invalid cross-device link")
         move(source, target)
 
     monkeypatch.setattr(os, "replace", only_here)
-    assert os.path.exists(mixing._tiny_project()) and os.listdir(slicer.SETTINGS) == ["mixing.3mf"]
+    assert os.path.exists(mixing._tiny_project()) and os.listdir(slicer.settings_folder()) == ["mixing.3mf"]
 
 
 @pytest.mark.slicer

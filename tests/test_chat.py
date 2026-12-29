@@ -54,6 +54,7 @@ def app(tmp_path):
     talk = chats.Chat(session, chats.Claude(str(program)))
     talk.tools_at = "http://127.0.0.1:8737/mcp"
     with TestClient(web.build(session, talk), base_url="http://127.0.0.1:8737") as client:
+        client.talk = talk
         client.session, client.told = session, lambda: [json.loads(x) for x in log.read_text().splitlines()]
         yield client
         talk.stop()
@@ -253,6 +254,22 @@ def test_a_lost_conversation_and_no_claude_any_more(app, tmp_path):
     send(app, "two")
     answer = wait(app)["messages"][-1]
     assert answer["state"] == "failed" and answer["text"].startswith("Claude Code stopped without an answer.")
+
+
+def test_a_stop_just_before_the_retry_holds(app, tmp_path):
+    send(app, "one"), wait(app)
+    program = tmp_path / ("agent.py" if os.name == "nt" else "claude")
+    program.write_text(program.read_text().replace('say({"type": "system"', 'if "--resume" in sys.argv: sys.exit("No conversation found with session ID")\nsay({"type": "system"', 1))
+
+    class Stops(list):  # what was said is read right before the retry
+        def __getitem__(self, i):
+            if isinstance(i, slice):
+                app.talk.stop()
+            return super().__getitem__(i)
+
+    app.talk.messages = Stops(app.talk.messages)
+    send(app, "two")
+    assert wait(app)["messages"][-1]["state"] == "stopped" and len(app.told()) == 2  # the first and the lost one
 
 
 def test_picking_a_variation_in_the_page(app):

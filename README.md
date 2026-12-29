@@ -15,8 +15,14 @@ virtual extruders, two or three filaments in alternating layers).
 
 1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/), a small program that brings Python and everything else along.
 2. For the chat: install [Claude Code](https://code.claude.com/docs) and sign in once with `claude`. It uses your own Claude account.
-3. For STL files, mixes and the print check: install [PrusaSlicer 3.0.0-beta1](https://github.com/prusa3d/PrusaSlicer/releases/tag/version_3.0.0-beta1)
-   in `/Applications`. Another place: set `PAINTPILOT_SLICER` to the program file inside the app.
+3. For STL files, mixes and the print check: install [PrusaSlicer 3.0.0-beta1](https://github.com/prusa3d/PrusaSlicer/releases/tag/version_3.0.0-beta1).
+   On a Mac drag it to Applications; on Windows extract the zip in Downloads. Another place: set `PAINTPILOT_SLICER` to the program file.
+   This says what is missing:
+
+   ```
+   uvx --from git+https://github.com/waldo1001/waldo.PaintPilot paintpilot check
+   ```
+
 4. Start it:
 
 ```
@@ -151,6 +157,7 @@ Hand strokes and AI strokes share one undo history.
 | [strip.py](src/paintpilot/strip.py) | the colour test |
 | [mixing.py](src/paintpilot/mixing.py) | which mix comes closest to a colour, asked from PrusaSlicer |
 | [slicer.py](src/paintpilot/slicer.py) | PrusaSlicer 3.0 on the command line, with its own settings folder |
+| [check.py](src/paintpilot/check.py) | what is installed, what is missing and what to do about it |
 
 PaintPilot keeps its own data in `~/Library/Application Support/PaintPilot` on macOS; `PAINTPILOT_DATA` names another folder.
 

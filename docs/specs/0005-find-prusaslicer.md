@@ -1,7 +1,7 @@
 ---
 issue: 5
 title: PaintPilot finds PrusaSlicer on every system and says what is missing
-status: approved
+status: built
 approved: 2026-12-29, by waldo in the chat with Claude, before the night: "Also Windows and Linux", for the file window, finding PrusaSlicer and the start check
 depends: []
 ---
@@ -134,3 +134,30 @@ By Claude, within the maintainer's yes of 2026-12-29:
 Somebody has to try it on a real Windows computer.
 
 ## 11. Built
+
+2026-12-29, branch `spec/0005-find-prusaslicer`.
+
+**Deviations**
+
+- `_installed()` lists only programs that may be run, so that a half-copied newer beta does not hide a working one. Decided by the writer of this spec after
+  the first review.
+- `claude auth status` does not run through `subprocess.run`: on Windows the limit would not hold with `claude.cmd`, which starts another program. The answer
+  goes to a temporary file that is deleted, and after the limit (`check.LIMIT`, 20 seconds) everything it started is ended. The answer is read as UTF-8 with
+  `errors="replace"`, as asked.
+- `paintpilot check` replaces a letter that the output cannot show, instead of stopping.
+- Also changed: `tests/test_mixing.py` and `tests/test_slicer_window.py`, which used `APP` and `SETTINGS`.
+- Tests beyond section 7: the settings folder per system, a half-copied newer beta, a child that holds the output, a letter outside the code page.
+
+**Measured**, on a Mac with 3.0.0-beta1:
+
+- The whole suite, the tests with PrusaSlicer included: 248 passed, none skipped.
+- The named mutation makes `test_versions_in_order` fail.
+- `paintpilot check`: three times ok and exit code 0; with `PAINTPILOT_SLICER=/nowhere`, missing and exit code 1.
+- The start screen, looked at in headless Chrome: the texts are readable, the addresses are links that open in a new tab and both answer.
+
+**Not tested**
+
+- A real Windows or Linux computer: those cases ran with made-up folders.
+- A Claude Code that is really signed out: only a stand-in.
+- Opening in a real PrusaSlicer window.
+- With two betas installed, only a window of the newest one is recognised (section 5: everything that used `APP` uses `find()`).

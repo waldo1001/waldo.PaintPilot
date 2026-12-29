@@ -13,6 +13,7 @@ import shutil
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
+import zlib
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -64,6 +65,13 @@ def _path_attribute(element: ET.Element) -> str | None:
 
 
 def read(path: str) -> Project:
+    try:
+        return _read(path)
+    except (json.JSONDecodeError, UnicodeDecodeError, RecursionError, ET.ParseError, zlib.error, zipfile.BadZipFile, EOFError) as error:
+        raise ProjectError(f"{path} is damaged and cannot be read ({type(error).__name__}). Is there a copy?") from error
+
+
+def _read(path: str) -> Project:
     try:
         archive = zipfile.ZipFile(path)
     except zipfile.BadZipFile:

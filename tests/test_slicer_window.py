@@ -9,6 +9,8 @@ from starlette.testclient import TestClient
 from paintpilot import slicer, web
 from paintpilot.session import Session
 
+PROGRAM = "/made/up/PrusaSlicer.app/Contents/MacOS/PrusaSlicer"
+
 
 class Beta:
     """Behaves like 3.0.0-beta1: opens a project as a project only through its menu, and only when it is ready."""
@@ -38,6 +40,7 @@ class Beta:
 @pytest.fixture
 def beta(monkeypatch):
     fake = Beta()
+    monkeypatch.setenv("PAINTPILOT_SLICER", PROGRAM)
     monkeypatch.setattr(slicer, "available", lambda: True)
     monkeypatch.setattr(slicer.sys, "platform", "darwin")
     monkeypatch.setattr(slicer, "_window", fake.window)
@@ -83,6 +86,7 @@ def test_says_so_when_the_file_did_not_arrive(client, beta, trouble, told):
 
 
 def test_finds_the_window_among_our_own_runs(monkeypatch):
-    rows = f"  11 0:01.00 {slicer.APP} --datadir /x a.3mf\n  12 0:01.00 {slicer.APP} --single-instance a.3mf\n  13 1:02.50 {slicer.APP}\n"
+    monkeypatch.setenv("PAINTPILOT_SLICER", PROGRAM)
+    rows = f"  11 0:01.00 {PROGRAM} --datadir /x a.3mf\n  12 0:01.00 {PROGRAM} --single-instance a.3mf\n  13 1:02.50 {PROGRAM}\n"
     monkeypatch.setattr(slicer.subprocess, "run", lambda *_, **__: type("Done", (), {"stdout": rows}))
     assert slicer._window() == (13, 62.5)

@@ -54,6 +54,7 @@
   input[type=color] { width:32px; height:30px; padding:2px; background:#2b3038; border:1px solid var(--line); border-radius:6px; cursor:pointer; }
   #recipes button { display:grid; grid-template-columns:18px 1fr auto; gap:8px; width:100%; text-align:left; margin-top:4px; align-items:center; }
   #start { position:absolute; inset:0; display:grid; place-content:center; gap:10px; text-align:center; color:#374151; background:#eceef1; } #start button { color:#e8eaed; text-align:left; } #start button.main { text-align:center; padding:10px; }
+  #missing { max-width:460px; justify-self:center; text-align:left; overflow-wrap:anywhere; } #missing:empty { display:none; } #missing p { margin:0 0 6px; } #missing a { color:#1d4ed8; }
   #log { flex:none; }
   button:disabled { opacity:.5; cursor:default; } #out button { flex:1; }
   #sinceRow { position:absolute; right:12px; top:10px; display:flex; gap:8px; align-items:center; background:#20242ae6; padding:6px 8px 6px 11px; border-radius:8px; } #sinceRow select { max-width:240px; }
@@ -83,7 +84,7 @@
   <div id="choices" hidden></div>
   <div id="review" hidden><span id="reviewText"></span><button id="reviewFix" title="Give it the colour around it">Fix it</button><button id="reviewFine">It is fine</button><button id="reviewNext">Next</button><button id="reviewAll">Fix all</button><button id="reviewClose" aria-label="Stop looking">×</button></div>
   <div id="sinceRow" hidden>Before <select id="since" aria-label="Compare with the model before"></select></div>
-  <div id="start" hidden><h1>Open a model to paint</h1><button class="main" id="openFirst">Open an STL, OBJ or PrusaSlicer 3.0 project...</button><div id="recent" style="display:grid;gap:6px"></div></div>
+  <div id="start" hidden><h1>Open a model to paint</h1><button class="main" id="openFirst">Open an STL, OBJ or PrusaSlicer 3.0 project...</button><div id="missing"></div><div id="recent" style="display:grid;gap:6px"></div></div>
   <div id="printerBox" role="dialog" aria-labelledby="printerTitle" hidden><h1 id="printerTitle">Which printer is this for?</h1><p>For <b id="printerFile"></b>. You can change filaments later in PrusaSlicer.</p>
     <label>Printer <select id="printer"></select></label><label>Layers <select id="layer"></select></label><label>Filament <select id="spool"></select></label>
     <p>Only printers that can change filament are listed. For another nozzle or your own profile, make the project in PrusaSlicer and open that.</p>

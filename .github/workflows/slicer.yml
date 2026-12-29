@@ -72,5 +72,5 @@ jobs:
           echo "PAINTPILOT_SLICER_DATA=$RUNNER_TEMP/ps-settings" >> "$GITHUB_ENV"
       - run: uv sync --locked
       - name: PrusaSlicer is found, so that nothing is skipped
-        run: uv run python -c "from paintpilot import slicer; print(slicer.APP); assert slicer.available()"
+        run: uv run python -c "from paintpilot import slicer; print(slicer.find()); assert slicer.available()"
       - run: uv run pytest -v -rs --durations=10 tests/test_slicer.py tests/test_printers.py tests/test_mixing.py
