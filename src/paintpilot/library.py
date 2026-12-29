@@ -32,13 +32,13 @@ FOLDER = _folder()
 def _write(path: Path, data) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fresh = path.with_suffix(".new")
-    fresh.write_text(json.dumps(data, indent=1))
+    fresh.write_text(json.dumps(data, indent=1), encoding="utf-8")
     fresh.replace(path)
 
 
 def _read(path: Path, other):
     try:
-        return json.loads(path.read_text())
+        return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return other
 
