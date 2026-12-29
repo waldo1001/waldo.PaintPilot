@@ -1,3 +1,4 @@
+import re
 import sys
 from pathlib import Path
 
@@ -54,3 +55,11 @@ def test_release_notes():
     for wrong in (("v0.3.0", "0.2.0"), ("v0.4.0", "0.4.0")):
         with pytest.raises(SystemExit):
             release_notes.notes(*wrong, text)
+
+
+def test_the_click_file_fits_the_release():
+    root = Path(check_specs.__file__).parent.parent
+    data = (root / "PaintPilot.bat").read_bytes()
+    assert data.isascii() and data.count(b"\n") == data.count(b"\r\n") > 40  # Windows loses its way in a file with other line ends
+    address = re.search(r'PAINTPILOT_PACKAGE=(https://[^"]+)"', data.decode())[1]
+    assert f"uvx --from {address} paintpilot app" in (root / "README.md").read_text(encoding="utf-8")

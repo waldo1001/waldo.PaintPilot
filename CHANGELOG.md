@@ -4,6 +4,8 @@ For users. The newest version is on top; the release page shows the same text.
 
 ## Unreleased
 
+- Windows: `PaintPilot.bat` starts PaintPilot with a double-click, and installs uv first when that is missing.
+
 ## 0.1.0 (2026-12-29)
 
 First public preview.

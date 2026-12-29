@@ -1,0 +1,61 @@
+name: Double-click on Windows
+
+# Runs PaintPilot.bat on a real Windows: without uv, with the real installer of uv, and until the page answers.
+# Not required for a merge: it downloads from others.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "47 4 * * 1"
+  pull_request:
+    paths: [PaintPilot.bat, .gitattributes, .github/workflows/windows-start.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  bat:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: { enable-cache: false }
+      - name: Build the package of this commit, then hide uv
+        shell: pwsh
+        run: |
+          uv build --wheel -o "$env:RUNNER_TEMP\dist"
+          "PAINTPILOT_PACKAGE=$((Get-ChildItem "$env:RUNNER_TEMP\dist\*.whl").FullName)" >> $env:GITHUB_ENV
+          "PAINTPILOT_DATA=$env:RUNNER_TEMP\data" >> $env:GITHUB_ENV
+          New-Item -ItemType Directory "$env:RUNNER_TEMP\a folder & more" | Out-Null
+          Copy-Item PaintPilot.bat "$env:RUNNER_TEMP\a folder & more"
+      - name: No means no
+        shell: pwsh
+        run: |
+          $env:PATH = "C:\Windows\System32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"
+          Set-Location "$env:RUNNER_TEMP\a folder & more"
+          $told = "N" | & .\PaintPilot.bat check
+          $told
+          if ($LASTEXITCODE -ne 1 -or "$told" -notmatch "Nothing was installed") { throw "it went on" }
+          if (Test-Path "$env:USERPROFILE\.local\bin\uvx.exe") { throw "uv was installed" }
+          exit 0
+      - name: Yes installs uv and starts PaintPilot
+        shell: pwsh
+        run: |
+          $env:PATH = "C:\Windows\System32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"
+          Set-Location "$env:RUNNER_TEMP\a folder & more"
+          $told = "Y" | & .\PaintPilot.bat check
+          $told
+          if ("$told" -notmatch "ok\s+Data folder") { throw "PaintPilot did not run" }
+          exit 0
+      - name: A double-click, without arguments, until the page answers
+        shell: pwsh
+        run: |
+          $env:PATH = "C:\Windows\System32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"
+          Set-Location "$env:RUNNER_TEMP\a folder & more"
+          Start-Process -FilePath .\PaintPilot.bat
+          foreach ($i in 1..60) {
+            try { $page = Invoke-WebRequest http://127.0.0.1:8737/ -UseBasicParsing; break } catch { Start-Sleep 2 }
+          }
+          if ("$($page.Content)" -notmatch "<title>PaintPilot") { throw "no page" }
+          "The page answers"
