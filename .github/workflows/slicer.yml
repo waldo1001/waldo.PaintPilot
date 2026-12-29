@@ -16,6 +16,7 @@ on:
       - src/paintpilot/strip.py
       - tests/test_slicer*.py
       - tests/test_printers.py
+      - tests/test_mixing.py
 
 concurrency:
   group: slicer-${{ github.ref }}
