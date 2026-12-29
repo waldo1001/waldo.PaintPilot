@@ -6,7 +6,9 @@ or a PrusaSlicer window that is open.
 
 from __future__ import annotations
 
+import glob
 import os
+import plistlib
 import re
 import subprocess
 import sys
@@ -14,8 +16,9 @@ import tempfile
 import time
 from pathlib import Path
 
-APP = os.environ.get("PAINTPILOT_SLICER", "/Applications/PrusaSlicer-3.0.0-beta1.app/Contents/MacOS/PrusaSlicer")
-SETTINGS = os.environ.get("PAINTPILOT_SLICER_DATA", str(Path.home() / "Library/Caches/paintpilot/slicer"))
+APPLICATIONS = "/Applications"
+PAGE = "https://github.com/prusa3d/PrusaSlicer/releases/tag/version_3.0.0-beta1"
+STAGES = {"alpha": 0, "beta": 1, "rc": 2, None: 3}
 WORK = 0.8  # processor seconds in the window that mean it is loading; idle it uses about 0.03 a second
 XL5 = "Prusa XL 5T 0.4, 0.4, 0.4, 0.4, 0.4"
 
@@ -24,18 +27,93 @@ class SlicerError(RuntimeError):
     pass
 
 
+def _version(text: str) -> tuple | None:
+    """PrusaSlicer-3.0.0-beta1 becomes a key that sorts: an alpha before a beta, a release candidate before the release."""
+    found = re.match(r"PrusaSlicer-(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|rc)(\d*))?", text)
+    if not found:
+        return None
+    major, minor, patch, stage, number = found.groups()
+    return int(major), int(minor), int(patch), STAGES[stage], int(number or 0)
+
+
+def _mac_apps() -> list[tuple[str, str]]:
+    """The version text and the program of every PrusaSlicer app."""
+    out = []
+    for folder in (APPLICATIONS, str(Path.home() / "Applications")):
+        for app in glob.glob(os.path.join(glob.escape(folder), "PrusaSlicer*.app")):
+            try:
+                with open(os.path.join(app, "Contents", "Info.plist"), "rb") as f:
+                    version = str(plistlib.load(f)["CFBundleVersion"])
+            except Exception:  # a broken app is not the one we want; plistlib raises many kinds of errors
+                continue
+            out.append((version, os.path.join(app, "Contents", "MacOS", "PrusaSlicer")))
+    return out
+
+
+def _windows_folders() -> list[tuple[str, str]]:
+    """The version text and the program of every extracted zip, also one folder deeper, as "Extract all" leaves it."""
+    out = []
+    for variable, inside in (("ProgramFiles", ""), ("ProgramFiles", "Prusa3D"), ("LOCALAPPDATA", "Programs"), ("USERPROFILE", "Downloads"),
+                             ("USERPROFILE", "Desktop"), ("OneDrive", "Desktop"), ("USERPROFILE", "")):
+        base = os.environ.get(variable)
+        if not base:
+            continue
+        folder = glob.escape(os.path.join(base, inside) if inside else base)
+        for deeper in ((), ("PrusaSlicer-3*",)):
+            for program in glob.glob(os.path.join(folder, "PrusaSlicer-3*", *deeper, "PrusaSlicer.exe")):
+                out.append((os.path.basename(os.path.dirname(program)), program))
+    return out
+
+
+def _installed() -> list[tuple[tuple, str]]:
+    """Every PrusaSlicer 3 on this computer: version key and program. On Linux there is only the Flatpak, which we cannot use."""
+    found = _mac_apps() if sys.platform == "darwin" else _windows_folders() if sys.platform == "win32" else []
+    return [(key, program) for text, program in found if (key := _version(text)) and key[0] == 3]
+
+
+def find() -> str | None:
+    """The program to use, looked up every time, so that one installed meanwhile is found."""
+    if own := os.environ.get("PAINTPILOT_SLICER"):
+        return own
+    return max(_installed(), default=(None, None))[1]
+
+
+def settings_folder() -> str:
+    """Our own settings folder for PrusaSlicer, never the user's."""
+    if own := os.environ.get("PAINTPILOT_SLICER_DATA"):
+        return own
+    if sys.platform == "darwin":
+        return str(Path.home() / "Library" / "Caches" / "paintpilot" / "slicer")
+    if sys.platform == "win32":
+        return str(Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "PaintPilot" / "slicer")
+    return str(Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "paintpilot" / "slicer")
+
+
 def available() -> bool:
-    return os.access(APP, os.X_OK)
+    program = find()
+    return bool(program) and os.path.isfile(program) and os.access(program, os.X_OK)
+
+
+def missing() -> str:
+    """What to do when it is not available."""
+    if own := os.environ.get("PAINTPILOT_SLICER"):
+        return f"PAINTPILOT_SLICER says {own}, but there is no program there."
+    if sys.platform == "darwin":
+        return f"PrusaSlicer 3.0 was not found. Get the dmg from {PAGE} and drag it to Applications."
+    if sys.platform == "win32":
+        return f"PrusaSlicer 3.0 was not found. Get the zip from {PAGE} and extract it in Downloads, or set PAINTPILOT_SLICER to PrusaSlicer.exe."
+    return "PrusaSlicer 3.0 was not found. On Linux, set PAINTPILOT_SLICER to the program. The Flatpak does not work with PaintPilot yet."
 
 
 def run(arguments: list[str], output: str, timeout: float) -> str:
     if not available():
-        raise SlicerError(f"PrusaSlicer 3.0 was not found at {APP} (set PAINTPILOT_SLICER)")
-    os.makedirs(SETTINGS, exist_ok=True)
+        raise SlicerError(missing())
+    program, settings = find(), settings_folder()
+    os.makedirs(settings, exist_ok=True)
     if os.path.exists(output):
         os.unlink(output)
     done = subprocess.run(
-        [APP, "--datadir", SETTINGS, *arguments, "-o", output],
+        [program, "--datadir", settings, *arguments, "-o", output],
         capture_output=True, encoding="utf-8", errors="replace", timeout=timeout, stdin=subprocess.DEVNULL,
     )
     log = done.stdout + done.stderr
@@ -47,10 +125,13 @@ def run(arguments: list[str], output: str, timeout: float) -> str:
 
 def _window() -> tuple[int, float] | None:
     """Process number and used processor seconds of an open PrusaSlicer 3.0 window. Our own runs have arguments."""
+    program = find()
+    if not program:
+        return None
     rows = subprocess.run(["ps", "-axww", "-o", "pid=,time=,command="], capture_output=True, text=True).stdout.splitlines()
     for row in rows:
         number, used, command = row.split(None, 2)
-        if command == APP or (command.startswith(APP + " ") and "--datadir" not in command and "--single-instance" not in command):
+        if command == program or (command.startswith(program + " ") and "--datadir" not in command and "--single-instance" not in command):
             seconds = 0.0
             for part in used.replace("-", ":").split(":"):
                 seconds = seconds * 60 + float(part)
@@ -148,7 +229,7 @@ def show(project: str) -> dict:
         raise SlicerError(f"PrusaSlicer 3.0 cannot be started from here. {by_hand}")
     started = _window() is None
     if started:
-        subprocess.run(["open", "-a", APP.split("/Contents/")[0]], check=True, timeout=30)
+        subprocess.run(["open", "-a", find().split("/Contents/")[0]], check=True, timeout=30)
         if not _ready():
             raise SlicerError(f"PrusaSlicer did not get ready. {by_hand}")
     try:

@@ -6,6 +6,7 @@ import functools
 import json
 import os
 import re
+import sys
 import tempfile
 import zipfile
 from pathlib import Path
@@ -13,7 +14,17 @@ from pathlib import Path
 from . import library, slicer
 from .errors import PaintError
 
-LAST_USED = Path.home() / "Library/Application Support/PrusaSlicer3-dev/presets/preset-last-selection.json"
+
+def _prusaslicer_data() -> Path:
+    """Where the betas keep the settings of the user."""
+    if sys.platform == "darwin":
+        return Path.home() / "Library/Application Support"
+    if sys.platform == "win32":
+        return Path(os.environ.get("APPDATA") or Path.home() / "AppData/Roaming")
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+
+
+LAST_USED = _prusaslicer_data() / "PrusaSlicer3-dev/presets/preset-last-selection.json"
 
 
 def _query(*arguments: str) -> dict:

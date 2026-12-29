@@ -12,3 +12,5 @@ First public preview.
 - Streaks that follow folds, feathers or hair, when you ask for them.
 - Before and after, variations side by side, a look you can reuse for the other parts of a kit, and undo for everything.
 - Print check: time, filament, tool changes, and a small colour test.
+- PrusaSlicer 3.0 is found by itself on macOS and Windows, the newest one first. `paintpilot check`, and the start screen,
+  say what is missing and what to do.

@@ -43,12 +43,13 @@ def _key(colors: list[str], parts) -> tuple:
 
 def _tiny_project() -> str:
     """A small tetrahedron as a project, made once: PrusaSlicer wants a model to go with the mixes."""
-    path = os.path.join(slicer.SETTINGS, "mixing.3mf")
+    settings = slicer.settings_folder()
+    path = os.path.join(settings, "mixing.3mf")
     if not os.path.exists(path):
-        os.makedirs(slicer.SETTINGS, exist_ok=True)
+        os.makedirs(settings, exist_ok=True)
         corners = np.array([(0, 0, 0), (20, 0, 0), (0, 20, 0), (0, 0, 20)], np.float32)
         faces = [(0, 2, 1), (0, 1, 3), (0, 3, 2), (1, 2, 3)]
-        with tempfile.TemporaryDirectory(dir=slicer.SETTINGS) as folder:  # on the same disk, or it cannot be moved
+        with tempfile.TemporaryDirectory(dir=settings) as folder:  # on the same disk, or it cannot be moved
             mesh, made = os.path.join(folder, "mixing.stl"), os.path.join(folder, "mixing.3mf")
             with open(mesh, "wb") as f:
                 f.write(b"\0" * 80 + struct.pack("<I", len(faces)))

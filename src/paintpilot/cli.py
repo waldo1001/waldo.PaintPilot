@@ -16,9 +16,18 @@ def main() -> None:
     app = commands.add_parser("app", help="paint by chatting, beside the model (needs Claude Code)")
     app.add_argument("project", nargs="?", help="project to open")
     app.add_argument("--no-browser", action="store_true", help="only print the address")
+    commands.add_parser("check", help="say what is installed and what is missing")
     for command in (mcp, web, app):
         command.add_argument("--port", type=int, default=8737)
     options = parser.parse_args()
+
+    if options.command == "check":
+        from . import check
+
+        rows = check.look()
+        for row in rows:
+            print(f"{'ok' if row['ok'] else 'missing':<7}  {row['what']}: {row['text']}")
+        sys.exit(0 if all(row["ok"] for row in rows) else 1)
 
     session = Session()
     if options.command in ("web", "app"):
