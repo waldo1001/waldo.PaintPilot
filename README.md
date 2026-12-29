@@ -50,6 +50,8 @@ Everything runs on your computer. Pictures of the model go to Claude, as with an
 Start it as above, with or without the path of a project. In a clone on a Mac you can also double-click [PaintPilot.command](PaintPilot.command). The model opens in your
 browser with a chat next to it. You can open an STL, an OBJ or a PrusaSlicer 3.0 project. This needs [Claude Code](https://code.claude.com/docs), signed in once with `claude`.
 
+- *Open...* shows the open window of macOS. On Windows and Linux it shows a window in the page: click through your folders, use the shortcuts
+  (Home, Downloads, your drives), or paste the path of a folder or a file and press Enter. It lists folders and STL, OBJ and 3MF files only.
 - A model file has no place for colours. For `skull.stl` PaintPilot makes `skull-painted.3mf` beside it, and the paint goes there. You
   choose the printer, layer height and filament; it starts with what you used last. The STL never changes, and opening it again opens that
   project. All Prusa printers that can change filament are listed: XL, CORE One INDX, and the ones with an MMU. For another nozzle or your own
@@ -150,6 +152,7 @@ Hand strokes and AI strokes share one undo history.
 | [chat.py](src/paintpilot/chat.py), [views_of_spots.py](src/paintpilot/views_of_spots.py) | the chat beside the model, and what the agent sees of a marked spot |
 | [leftovers.py](src/paintpilot/leftovers.py), [aftercare.py](src/paintpilot/aftercare.py) | the check after a message, variations, names |
 | [memory.py](src/paintpilot/memory.py), [library.py](src/paintpilot/library.py) | what is kept per project; your filaments and looks |
+| [folders.py](src/paintpilot/folders.py) | what the file window of the page shows |
 | [printers.py](src/paintpilot/printers.py) | the printers PrusaSlicer knows, and the choice for a new project |
 | [strip.py](src/paintpilot/strip.py) | the colour test |
 | [mixing.py](src/paintpilot/mixing.py) | which mix comes closest to a colour, asked from PrusaSlicer |
