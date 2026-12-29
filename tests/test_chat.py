@@ -236,7 +236,7 @@ def test_a_picture_goes_along(app):
 
 def test_a_lost_conversation_is_told_again(app, tmp_path):
     send(app, "make the lid red"), wait(app)
-    program = tmp_path / "claude"
+    program = tmp_path / ("agent.py" if os.name == "nt" else "claude")
     program.write_text(program.read_text().replace('say({"type": "system"', 'if "--resume" in sys.argv: print("No conversation found with session ID", file=sys.stderr); sys.exit(1)\nsay({"type": "system"', 1))
     send(app, "and the box blue")
     answer = wait(app)["messages"][-1]
@@ -244,6 +244,15 @@ def test_a_lost_conversation_is_told_again(app, tmp_path):
     again = app.told()[-1]
     assert "--resume" not in again["arguments"] and "He: make the lid red" in again["content"][-1]["text"]
     assert again["content"][-1]["text"].endswith("and the box blue")
+
+
+def test_a_lost_conversation_and_no_claude_any_more(app, tmp_path):
+    send(app, "one"), wait(app)
+    program = tmp_path / ("agent.py" if os.name == "nt" else "claude")
+    program.write_text("#!" + sys.executable + '\nimport os, sys\nos.remove(__file__)\nsys.exit("No conversation found with session ID")')
+    send(app, "two")
+    answer = wait(app)["messages"][-1]
+    assert answer["state"] == "failed" and answer["text"].startswith("Claude Code stopped without an answer.")
 
 
 def test_picking_a_variation_in_the_page(app):

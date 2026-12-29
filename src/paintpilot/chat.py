@@ -313,15 +313,16 @@ class Chat:
         error = "" if result and not result.get("is_error") else f"{(result or {}).get('result') or (result or {}).get('errors') or ''} {self._why(process)}"
         if "No conversation found" in error and answer["state"] == "working" and not answer["steps"]:
             # Claude Code forgets old conversations. Tell a new one what was said.
-            self.agent.tidy(process)
             said = "\n".join(f"{'He' if m['who'] == 'you' else 'You'}: {m['text'][:400]}" for m in self.messages[-14:-2] if m["text"])
             content = [*content[:-1], {"type": "text", "text": f"[What you two said before, about this model:\n{said}]\n{content[-1]['text']}"}]
             with self.lock:
                 try:
-                    process = self.running = self.agent.start(content, self.tools_at, self.model, None)
+                    again = self.agent.start(content, self.tools_at, self.model, None)
+                    self.agent.tidy(process)
+                    process = self.running = again
                     self.conversation = None
-                except PaintError:
-                    pass
+                except (PaintError, OSError):
+                    pass  # the old run says what went wrong
             result = self._read(process, answer)
         good = result is not None and not result.get("is_error")
         found = {}
