@@ -1,3 +1,5 @@
+import os
+
 import pytest
 from conftest import cube
 
@@ -37,6 +39,20 @@ def test_existing_mix_is_named_and_advice_is_given(open_mesh):
         s.set_toolhead_color(tool, "#FFFFFF")
     told = s.match_color("#FF0000")
     assert "advice" in told and set(told["use_of_toolheads_percent"]) == {1, 2, 3, 4, 5}
+
+
+def test_the_project_to_ask_with_is_made_on_the_disk_where_it_stays(monkeypatch, tmp_path):
+    monkeypatch.setattr(slicer, "SETTINGS", str(tmp_path / "settings"))
+    monkeypatch.setattr(slicer, "create_project", lambda mesh, made: open(made, "wb").close())
+    move = os.replace
+
+    def only_here(source, target):  # Windows and Linux cannot move a file to another disk
+        if not str(source).startswith(slicer.SETTINGS):
+            raise OSError(18, "Invalid cross-device link")
+        move(source, target)
+
+    monkeypatch.setattr(os, "replace", only_here)
+    assert os.path.exists(mixing._tiny_project()) and os.listdir(slicer.SETTINGS) == ["mixing.3mf"]
 
 
 @pytest.mark.slicer
