@@ -16,7 +16,6 @@ import zipfile
 from dataclasses import dataclass, field
 
 import numpy as np
-import orjson
 
 from .modelxml import PAINT_ATTRIBUTE, local, matrix, parse_model
 
@@ -82,7 +81,7 @@ def read(path: str) -> Project:
         root, meshes = parse_model(archive.read(MODEL))
         by_file = {MODEL: meshes}
         project = json.loads(archive.read(PROJECT))
-        facets = orjson.loads(archive.read(FACETS)) if FACETS in names else []
+        facets = json.loads(archive.read(FACETS)) if FACETS in names else []
 
         application = next(
             (m.text or "" for m in root if local(m.tag) == "metadata" and m.get("name") == "Application"), ""
@@ -182,7 +181,7 @@ def _facets_json(old: list[dict], paint: dict[int, tuple[dict[int, str], int]]) 
         if strings:
             rows = ",\n".join(f'{{"triangle":{i},"dividing":"{strings[i]}"}}' for i in sorted(strings))
             pieces.append(f'"{PAINT_KEY}":[\n{rows}\n],"{VERSION_KEY}":{version}')
-        pieces += [f"{json.dumps(k)}:{orjson.dumps(v).decode()}" for k, v in rest.items()]
+        pieces += [f"{json.dumps(k)}:{json.dumps(v, separators=(',', ':'))}" for k, v in rest.items()]
         if strings or len(rest) > 1:
             out.append("{" + ",".join(pieces) + "}")
     return ("[" + ",\n".join(out) + "]").encode() if out else b""
@@ -233,7 +232,7 @@ def write(
     try:
         with zipfile.ZipFile(source) as old, zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED) as new:
             names = set(old.namelist())
-            facets = orjson.loads(old.read(FACETS)) if FACETS in names else []
+            facets = json.loads(old.read(FACETS)) if FACETS in names else []
             for info in old.infolist():
                 if info.filename == FACETS:
                     continue
