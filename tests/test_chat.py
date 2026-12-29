@@ -1,6 +1,7 @@
 import base64
 import io
 import json
+import os
 import sys
 import time
 
@@ -17,24 +18,37 @@ CAMERA = {"azimuth": 0, "elevation": 0, "target": [180, 180, 10], "scale": 20, "
 
 # Stands in for Claude Code: keeps what it was told, says one step, waits when asked to, answers.
 AGENT = """#!{python}
+# coding: utf-8
 import json, sys, time
-told = json.loads(sys.stdin.readline())
-open({log!r}, "a").write(json.dumps({{"arguments": sys.argv[1:], "content": told["message"]["content"]}}) + "\\n")
+told = json.loads(sys.stdin.buffer.readline())
+given = {{x: open(sys.argv[sys.argv.index(x) + 1], encoding="utf-8").read() for x in ("--system-prompt-file", "--mcp-config")}}
+open({log!r}, "a").write(json.dumps({{"arguments": sys.argv[1:], "given": given, "content": told["message"]["content"]}}) + "\\n")
 text = told["message"]["content"][-1]["text"]
-def say(x): print(json.dumps(x), flush=True)
+def say(x): sys.stdout.buffer.write((json.dumps(x, ensure_ascii=False) + "\\n").encode()), sys.stdout.flush()
 say({{"type": "system", "session_id": "abc"}})
 say({{"type": "assistant", "message": {{"content": [{{"type": "tool_use", "name": "mcp__paintpilot__match_color", "input": {{}}}}]}}}})
 if "wait" in text: time.sleep(60)
+if "echo" in text: say({{"type": "result", "result": text[-6:], "session_id": "abc", "is_error": False}}), sys.exit()
 if "break" in text: sys.exit("not signed in")
 say({{"type": "result", "result": "Done, #FF0000.", "session_id": "abc", "is_error": False}})
 """
 
 
+def stand_in(folder):
+    program = folder / "claude"
+    script = AGENT.format(python=sys.executable, log=str(folder / "told.jsonl"))
+    if os.name == "nt":  # as npm installs it there: a .cmd file that starts the real thing
+        (folder / "agent.py").write_text(script, encoding="utf-8")
+        (folder / "claude.cmd").write_text(f'@"{sys.executable}" "{folder / "agent.py"}" %*\n', encoding="utf-8")
+    else:
+        program.write_text(script, encoding="utf-8")
+        program.chmod(0o755)
+    return program
+
+
 @pytest.fixture
 def app(tmp_path):
-    log, program = tmp_path / "told.jsonl", tmp_path / "claude"
-    program.write_text(AGENT.format(python=sys.executable, log=str(log)))
-    program.chmod(0o755)
+    log, program = tmp_path / "told.jsonl", stand_in(tmp_path)
     session = Session()
     session.open(write_project3(tmp_path / "a.3mf", [cube(cells=2)]))
     talk = chats.Chat(session, chats.Claude(str(program)))
@@ -81,6 +95,26 @@ def test_the_conversation_goes_on(app):
     assert "--resume" not in first and second[second.index("--resume") + 1] == "abc"
     assert second[second.index("--tools") + 1] == ""  # only the paint tools, nothing on this computer
     assert "mcp__paintpilot__open_project" in second[second.index("--disallowedTools") + 1]
+
+
+def test_rules_and_address_go_in_files_that_are_gone_afterwards(app):
+    send(app, "one"), wait(app)
+    told = app.told()[0]
+    assert told["given"]["--system-prompt-file"] == chats.RULES + chats.INSTRUCTIONS
+    assert json.loads(told["given"]["--mcp-config"])["mcpServers"]["paintpilot"]["url"] == "http://127.0.0.1:8737/mcp"
+    assert sum(len(a) for a in told["arguments"]) < 4000  # a .cmd file on Windows takes 8191 characters
+    for name in ("--system-prompt-file", "--mcp-config"):
+        path = told["arguments"][told["arguments"].index(name) + 1]
+        for _ in range(40):
+            if not os.path.exists(path):
+                break
+            time.sleep(0.05)
+        assert not os.path.exists(path)
+
+
+def test_letters_of_every_language_survive(app):
+    send(app, "echo é龍ø€ß✓")
+    assert wait(app)["messages"][-1]["text"] == "é龍ø€ß✓"
 
 
 def test_taking_a_message_back_restores_paint_and_colours(app):
@@ -202,7 +236,7 @@ def test_a_picture_goes_along(app):
 
 def test_a_lost_conversation_is_told_again(app, tmp_path):
     send(app, "make the lid red"), wait(app)
-    program = tmp_path / "claude"
+    program = tmp_path / ("agent.py" if os.name == "nt" else "claude")
     program.write_text(program.read_text().replace('say({"type": "system"', 'if "--resume" in sys.argv: print("No conversation found with session ID", file=sys.stderr); sys.exit(1)\nsay({"type": "system"', 1))
     send(app, "and the box blue")
     answer = wait(app)["messages"][-1]
@@ -210,6 +244,15 @@ def test_a_lost_conversation_is_told_again(app, tmp_path):
     again = app.told()[-1]
     assert "--resume" not in again["arguments"] and "He: make the lid red" in again["content"][-1]["text"]
     assert again["content"][-1]["text"].endswith("and the box blue")
+
+
+def test_a_lost_conversation_and_no_claude_any_more(app, tmp_path):
+    send(app, "one"), wait(app)
+    program = tmp_path / ("agent.py" if os.name == "nt" else "claude")
+    program.write_text("#!" + sys.executable + '\nimport os, sys\nos.remove(__file__)\nsys.exit("No conversation found with session ID")')
+    send(app, "two")
+    answer = wait(app)["messages"][-1]
+    assert answer["state"] == "failed" and answer["text"].startswith("Claude Code stopped without an answer.")
 
 
 def test_picking_a_variation_in_the_page(app):
