@@ -20,7 +20,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import library, printers, slicer, strip, views_of_spots
+from . import folders, library, printers, slicer, strip, views_of_spots
 from .session import PaintError, Session
 from .view import Camera
 
@@ -81,17 +81,30 @@ def recent(add: str | None = None) -> list[str]:
     return [p for p in paths if os.path.exists(p)]
 
 
-def choose_file() -> str | None:
-    """The normal open window of macOS; a web page may not see where a file is."""
+def choose_file() -> dict:
+    """The normal open window of macOS; a web page may not see where a file is. Elsewhere, or when that window fails,
+    the page shows its own (``browse``)."""
+    ours = {"path": None, "browse": True}
     if sys.platform != "darwin":
-        raise PaintError("Type the full path of the project.")
+        return ours
     script = 'tell application "System Events"\nactivate\nPOSIX path of (choose file with prompt "Open a model (STL, OBJ) or a PrusaSlicer 3.0 project" of type {"3mf", "public.3mf", "com.prusa3d.3mf", "stl", "obj", "public.standard-tesselated-geometry-format", "public.geometry-definition-format"})\nend tell'
-    done = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=600)
+    try:
+        done = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=600)
+    except (OSError, subprocess.SubprocessError):
+        return ours
     if done.returncode:
-        if "-128" in done.stderr:  # cancelled
-            return None
-        raise PaintError("The open window did not work. Type the full path of the project.")
-    return done.stdout.strip()
+        return {"path": None} if "-128" in done.stderr else ours  # -128: cancelled
+    return {"path": done.stdout.strip()}
+
+
+def look_around(path: str | None) -> dict:
+    """The file window starts where the last project is, when that folder still opens."""
+    if not path and (done := recent()):
+        try:
+            return folders.look(os.path.dirname(done[0]))
+        except (PaintError, OSError):
+            pass
+    return folders.look(path)
 
 
 def project_of(path: str, setup: dict | None) -> tuple[str | None, bool]:
@@ -353,7 +366,11 @@ def build(session: Session, chat=None, keeper=None) -> Starlette:
         return await answer(talk, await request.json())
 
     async def post_choose(_):
-        return await answer(lambda: {"path": choose_file()})
+        return await answer(choose_file)
+
+    async def post_folder(request: Request):
+        body = await request.json()
+        return await answer(look_around, body.get("path"))
 
     opening = threading.Lock()
 
@@ -399,6 +416,7 @@ def build(session: Session, chat=None, keeper=None) -> Starlette:
         routes=[
             *talking,
             Route("/api/choose", post_choose, methods=["POST"]),
+            Route("/api/folder", post_folder, methods=["POST"]),
             Route("/api/print", get_print),
             Route("/api/print", post_print, methods=["POST"]),
             Route("/api/slicer", post_slicer, methods=["POST"]),

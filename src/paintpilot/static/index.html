@@ -64,6 +64,8 @@
   #choices { position:absolute; inset:0; display:grid; pointer-events:none; } #choices > div { border:1px solid #c5cad2; display:flex; align-items:end; justify-content:center; padding:10px; min-width:0; }
   .pick { pointer-events:auto; display:flex; gap:8px; align-items:center; background:#20242ae6; border-radius:8px; padding:6px 6px 6px 12px; } .pick button { background:var(--on); color:#1b1206; border-color:var(--on); font-weight:600; }
   #printerBox { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:min(420px,90%); box-sizing:border-box; display:grid; gap:10px; background:#20242a; padding:18px; border-radius:12px; box-shadow:0 8px 40px #0006; z-index:5; } #printerBox[hidden] { display:none; } #printerBox p { margin:0; color:#aab2bd; } #printerBox label { display:grid; grid-template-columns:70px 1fr; align-items:center; } #printerBox select { min-width:0; } #printerGo { background:#ff8a1f; color:#111; border-color:#ff8a1f; font-weight:600; }
+  #browseBox { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:min(560px,94%); max-height:calc(100% - 16px); overflow:auto; display:grid; grid-template-columns:minmax(0,1fr); gap:10px; background:#20242a; padding:18px; border-radius:12px; box-shadow:0 8px 40px #0006; z-index:5; } #browseBox label { display:grid; grid-template-columns:1fr; gap:4px; margin:0; } #browseBox p { margin:0; color:#aab2bd; overflow-wrap:anywhere; } #browseBox p:empty { display:none; }
+  #places { display:contents; } #entries { list-style:none; margin:0; padding:2px; max-height:50vh; overflow:auto; } #entries li { margin-bottom:4px; } #entries button { display:flex; gap:8px; align-items:center; width:100%; text-align:left; } #entries span.name { flex:1; min-width:0; overflow-wrap:anywhere; }
   #review { position:absolute; left:50%; bottom:14px; transform:translateX(-50%); display:flex; gap:6px; align-items:center; background:#20242af2; padding:7px 8px 7px 13px; border-radius:10px; white-space:nowrap; } #reviewText { margin-right:6px; }
   .pin.doubt { width:46px; height:46px; margin:-23px 0 0 -23px; background:none; }
   #quick { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px; } #quick button { padding:2px 9px; font-size:12px; border-radius:12px; } #quick .name { border-style:dashed; color:var(--soft); }
@@ -85,7 +87,13 @@
   <div id="printerBox" role="dialog" aria-labelledby="printerTitle" hidden><h1 id="printerTitle">Which printer is this for?</h1><p>For <b id="printerFile"></b>. You can change filaments later in PrusaSlicer.</p>
     <label>Printer <select id="printer"></select></label><label>Layers <select id="layer"></select></label><label>Filament <select id="spool"></select></label>
     <p>Only printers that can change filament are listed. For another nozzle or your own profile, make the project in PrusaSlicer and open that.</p>
-    <div class="row"><button id="printerCancel">Cancel</button><button id="printerGo">Start painting</button></div></div></div>
+    <div class="row"><button id="printerCancel">Cancel</button><button id="printerGo">Start painting</button></div></div>
+  <div id="browseBox" role="dialog" aria-labelledby="browseTitle" hidden><h1 id="browseTitle">Open a model</h1>
+    <label>Folder or file <input type="text" id="browsePath" spellcheck="false" autocomplete="off"></label>
+    <div class="row"><button id="browseUp">Up</button><span class="row" id="places"></span></div>
+    <p id="browseNote" role="status"></p>
+    <ul id="entries"></ul>
+    <div class="row"><button id="browseCancel">Cancel</button></div></div></div>
 <aside>
   <section id="top">
     <div class="row"><h1>PaintPilot</h1><button id="open">Open...</button><button id="undo">Undo</button><button id="redo">Redo</button><button id="save">Save</button></div>

@@ -314,6 +314,7 @@ function element(tag, props = {}, ...children) {
   return e;
 }
 
+const nameOf = (path) => path.split(/[\\/]/).pop();  // Windows paths have backslashes
 const recipe = (parts) => parts.map((c) => `T${c.extruder ?? c.toolhead}${c.ratio ? ' ' + Math.round(c.ratio * 100) + '%' : ''}`).join(' + ');
 const swatch = (c, name = 'chip', title = '') => { const e = element('span', { className: name, title }); e.style.background = c; return e; };
 
@@ -361,11 +362,11 @@ async function refresh() {
   $('start').hidden = Boolean(state.project);
   if (!state.project) {
     version = null;
-    if (!$('recent').childElementCount) $('recent').replaceChildren(...(state.recent || []).map((path) => element('button', { title: path, onclick: () => openProject(path) }, path.split('/').pop())));
+    if (!$('recent').childElementCount) $('recent').replaceChildren(...(state.recent || []).map((path) => element('button', { title: path, onclick: () => openProject(path) }, nameOf(path))));
     return;
   }
   palette = state.palette;
-  $('file').textContent = `${state.project.path.split('/').pop()} | ${state.project.printer} | ${state.project.size_mm.join(' x ')} mm`;
+  $('file').textContent = `${nameOf(state.project.path)} | ${state.project.printer} | ${state.project.size_mm.join(' x ')} mm`;
   $('file').title = state.project.path;
   if (state.mesh !== meshKey) { spots = []; pictures = []; showSpots(); review = null; showReview(); compare(false); choices.forEach(dropLayer); choices = []; shownChoices = ''; say('Loading the model...'); await loadMesh(); meshKey = state.mesh; say(''); }
   await loadPaint();
@@ -588,13 +589,13 @@ async function openProject(path, setup) {
   say(setup ? 'Making a project for this model...' : 'Opening...');
   const done = await asked;
   if (done && done.choose_printer) { say(''); return askPrinter(done.choose_printer, done); }
-  if (done) { sure = false; say(done.made ? `The paint goes into ${done.path.split('/').pop()}, beside your model file. The model file itself does not change.` : ''); }
+  if (done) { sure = false; say(done.made ? `The paint goes into ${nameOf(done.path)}, beside your model file. The model file itself does not change.` : ''); }
 }
 // A model file says nothing about the printer, so the user does.
 let printerFor = null;
 function askPrinter(path, told) {
   printerFor = path;
-  $('printerFile').textContent = path.split('/').pop();
+  $('printerFile').textContent = nameOf(path);
   const fill = (id, rows, chosen) => $(id).replaceChildren(...rows.map(([value, title]) => element('option', { value, selected: value === chosen }, title)));
   fill('printer', [...(told.printer ? [] : [['', 'Choose your printer']]), ...told.printers.map((p) => [p.name, p.title])], told.printer || '');
   fill('layer', (told.layers || []).map((n) => [n, n]), told.layer);
@@ -605,13 +606,50 @@ function askPrinter(path, told) {
 $('printer').onchange = async () => { const path = printerFor, told = $('printer').value && await operate('printer_options', { printer: $('printer').value }); if (told) askPrinter(path, told); };
 $('printerCancel').onclick = () => { $('printerBox').hidden = true; };
 $('printerGo').onclick = () => { $('printerBox').hidden = true; openProject(printerFor, { printer: $('printer').value, layer: $('layer').value, filament: $('spool').value }); };
-async function pickProject() {
+// The file window of the page, where the system has none that tells a web page where a file is.
+let opener = null, upTo = null, asking = 0;
+function closeBrowse() { if ($('browseBox').hidden) return; asking++; $('browseBox').hidden = true; opener?.focus(); }
+async function showFolder(path) {
+  const mine = ++asking;
+  let found;
+  try {
+    found = await (await fetch('/api/folder', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path }) })).json();
+  } catch (e) { found = { error: 'No connection with PaintPilot' }; }
+  if (mine !== asking) return;  // closed, or another folder was asked for since
+  if (found.error) { $('browseNote').textContent = found.error; return; }
+  if (found.file) { closeBrowse(); return openProject(found.file); }
+  upTo = found.up;
+  $('browsePath').value = found.folder;
+  $('browseUp').disabled = !found.up;
+  $('places').replaceChildren(...found.places.map((p) => element('button', { title: p.path, onclick: () => showFolder(p.path) }, p.name)));
+  const row = (icon, name, more, onclick) => element('li', {}, element('button', { onclick }, ...(icon ? [element('span', { ariaHidden: 'true' }, icon)] : []), element('span', { className: 'name' }, name), ...(more ? [element('small', {}, more)] : [])));
+  $('entries').replaceChildren(...found.folders.map((f) => row('📁', f.name, '', () => showFolder(f.path))),
+    ...found.files.map((f) => row('', f.name, `${(f.size / 1e6).toFixed(1)} MB`, () => { closeBrowse(); openProject(f.path); })));
+  $('entries').scrollTop = 0;
+  $('browseNote').textContent = found.more ? 'There is more here than fits. Type the path above.' : found.folders.length || found.files.length ? '' : 'No STL, OBJ or 3MF files here.';
+  // The button that was pressed is gone: keep the keyboard in the window.
+  if (!$('browseBox').contains(document.activeElement)) ($('entries').querySelector('button') || $('browsePath')).focus();
+}
+function browse(from) {
+  opener = from;
+  $('printerBox').hidden = true;
+  $('browsePath').value = ''; $('browseNote').textContent = ''; $('entries').replaceChildren(); $('places').replaceChildren(); $('browseUp').disabled = true;
+  $('browseBox').hidden = false; $('browsePath').focus();
+  showFolder(null);
+}
+$('browsePath').onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); showFolder($('browsePath').value); } };
+$('browseUp').onclick = () => showFolder(upTo);
+$('browseCancel').onclick = closeBrowse;
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeBrowse(); });
+async function pickProject(event) {
+  const from = event.currentTarget;
   if ($('save').classList.contains('unsaved') && !sure) { sure = true; return say('There is paint that is not saved. Save first, or press Open again to leave it.'); }
   say('Choose a file in the window that opens');
   try {
     const picked = await (await fetch('/api/choose', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).json();
     say(picked.error || '');
-    if (picked.path) await openProject(picked.path);
+    if (picked.browse) browse(from);
+    else if (picked.path) await openProject(picked.path);
   } catch (e) { say('No connection with PaintPilot'); }
 }
 $('slicer').onclick = async () => {
@@ -667,7 +705,7 @@ $('thin').onclick = findThin;
 $('colourTest').onclick = async () => {
   const made = await operate('colour_test');
   if (!made) return;
-  $('blocks').replaceChildren(element('p', {}, `${made.opened ? 'Opened in PrusaSlicer' : 'Saved'}: ${made.file.split('/').pop()}. ${made.trouble || ''} Count from the higher block:`),
+  $('blocks').replaceChildren(element('p', {}, `${made.opened ? 'Opened in PrusaSlicer' : 'Saved'}: ${nameOf(made.file)}. ${made.trouble || ''} Count from the higher block:`),
     ...made.blocks.map((b) => element('div', { className: 'line' }, swatch(b.color), `${b.block}. ${b.mix.map(([t, p]) => `T${t} ${p}%`).join(' + ')}`)));
 };
 (async () => { for (;;) { if (palette.length) { showLibrary(await operate('library') || {}); return showPrint(await (await fetch('/api/print')).json()); } await new Promise((r) => setTimeout(r, 500)); } })();
