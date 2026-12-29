@@ -369,7 +369,7 @@ async function refresh() {
   palette = state.palette;
   $('file').textContent = `${nameOf(state.project.path)} | ${state.project.printer} | ${state.project.size_mm.join(' x ')} mm`;
   $('file').title = state.project.path;
-  if (state.mesh !== meshKey) { spots = []; pictures = []; showSpots(); review = null; showReview(); compare(false); choices.forEach(dropLayer); choices = []; shownChoices = ''; say('Loading the model...'); await loadMesh(); meshKey = state.mesh; say(''); }
+  if (state.mesh !== meshKey) { closeHand(); spots = []; pictures = []; showSpots(); review = null; showReview(); compare(false); choices.forEach(dropLayer); choices = []; shownChoices = ''; say('Loading the model...'); await loadMesh(); meshKey = state.mesh; say(''); }
   await loadPaint();
   lastLog = state.log; await loadOld(lastLog); await loadChoices(state.variations);
   names = state.names; showQuick();
@@ -607,6 +607,7 @@ async function openProject(path, setup) {
 let printerFor = null;
 function askPrinter(path, told) {
   printerFor = path;
+  closeHand();
   $('printerFile').textContent = nameOf(path);
   const fill = (id, rows, chosen) => $(id).replaceChildren(...rows.map(([value, title]) => element('option', { value, selected: value === chosen }, title)));
   fill('printer', [...(told.printer ? [] : [['', 'Choose your printer']]), ...told.printers.map((p) => [p.name, p.title])], told.printer || '');
@@ -646,6 +647,7 @@ async function showFolder(path) {
 }
 function browse(from) {
   opener = from;
+  closeHand();
   $('printerBox').hidden = true;
   $('browsePath').value = ''; $('browseNote').textContent = ''; $('entries').replaceChildren(); $('places').replaceChildren(); $('browseUp').disabled = true;
   $('browseBox').hidden = false; $('browsePath').focus();
@@ -654,7 +656,41 @@ function browse(from) {
 $('browsePath').onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); showFolder($('browsePath').value); } };
 $('browseUp').onclick = () => showFolder(upTo);
 $('browseCancel').onclick = closeBrowse;
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeBrowse(); });
+// Where PrusaSlicer cannot be driven, the page says how to open the saved project there.
+let handKeys = '';
+function closeHand() { if ($('handBox').hidden) return; $('handBox').hidden = true; $('slicer').focus(); }
+function byHand({ path, saved, trouble, system }) {
+  closeBrowse();
+  $('printerBox').hidden = true;
+  handKeys = system === 'mac' ? 'Cmd+C' : 'Ctrl+C';
+  $('handSaved').hidden = !saved;
+  $('handTrouble').textContent = trouble;
+  $('handLast').textContent = system === 'linux' ? 'Press Ctrl+L, paste the path and press Enter.' : 'Paste the path as the file name and press Enter.';
+  $('handPath').value = path;
+  $('handCopy').textContent = 'Copy the path';
+  $('handNote').textContent = '';
+  $('handBox').hidden = false;
+  $('handCopy').focus();
+}
+$('handPath').onfocus = () => $('handPath').select();
+$('handCopy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($('handPath').value);
+    $('handCopy').textContent = 'Copied';
+  } catch (e) {
+    $('handPath').focus(); $('handPath').select();
+    $('handCopy').textContent = `Press ${handKeys}`;
+  }
+};
+$('handShow').onclick = async () => {
+  $('handNote').textContent = '';
+  try {
+    const done = await (await fetch('/api/reveal', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).json();
+    $('handNote').textContent = done.error || '';
+  } catch (e) { $('handNote').textContent = 'No connection with PaintPilot'; }
+};
+$('handClose').onclick = closeHand;
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeBrowse(); closeHand(); } });
 async function pickProject(event) {
   const from = event.currentTarget;
   if ($('save').classList.contains('unsaved') && !sure) { sure = true; return say('There is paint that is not saved. Save first, or press Open again to leave it.'); }
@@ -672,6 +708,7 @@ $('slicer').onclick = async () => {
   say(`${$('save').classList.contains('unsaved') ? 'Saving, then opening' : 'Opening'} in PrusaSlicer...`);
   try {
     const done = await (await fetch('/api/slicer', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).json();
+    if (done.by_hand) { say(''); button.disabled = false; return byHand(done); }
     say(done.error || `${done.saved ? 'Saved. ' : ''}${done.loading ? 'PrusaSlicer is loading the model. A large one takes about half a minute.' : 'PrusaSlicer has the model. If it does not appear, use File, Open project there.'}${done.started ? '' : ' It is in a new tab there: close the older copy of this model.'}`);
   } catch (e) { say('No connection with PaintPilot'); } finally { button.disabled = false; }
 };

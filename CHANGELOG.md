@@ -9,6 +9,8 @@ First public preview.
 - Paint a model by chatting, in the browser: "make the belt dark brown", or click a spot and say "this too".
 - Open an STL, an OBJ or a PrusaSlicer 3.0 project. For an STL you choose the printer first.
 - On Windows and Linux, *Open...* shows a file window in the page: folders, shortcuts, and a line to paste a path.
+- On Windows and Linux, *Open in PrusaSlicer* saves the paint and shows how to open it there, with a button that copies the
+  path and one that shows the file in its folder. A Mac shows the same when the menu of PrusaSlicer cannot be used.
 - Colour mixes: name any colour, and PaintPilot finds the filament or mix that comes closest.
 - Streaks that follow folds, feathers or hair, when you ask for them.
 - Before and after, variations side by side, a look you can reuse for the other parts of a kit, and undo for everything.
