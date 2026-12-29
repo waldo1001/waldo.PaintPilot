@@ -3,7 +3,7 @@ issue: 31
 title: PaintPilot helps to set up Claude Code
 status: draft
 approved:
-depends: []
+depends: [38]
 ---
 
 # 0031 PaintPilot helps to set up Claude Code
@@ -58,14 +58,15 @@ The environment is that of the user. No output is read.
 
 **`web.py`.** `GET /api/setup`: `{"state": ..., "command": ..., "system": "mac" | "windows" | "linux"}`. `POST /api/setup` with `{"do": "sign in"}`; anything else is an error.
 
-**Page.** `#setupBox`, in the style of `#printerBox`. It opens by itself on the start screen when the state is `missing` or `signed out`, once per start. `Set up the chat` stays on
-the start screen, and on the chat tab while the state is not `ready`. While it is open it asks for the state every 3 seconds.
+**Page.** `#setupBox`, in the style of `#printerBox`. It takes the place of `#needBox` of spec 0038 for `claude`, and opens at the same moments: when he sends a message and
+Claude Code is missing, and after an answer that failed because he is not signed in. Never at the start. His message, with its spots and pictures, is kept.
+`Set up the chat` is in the list behind `What does PaintPilot need?`, and on the chat tab while the state is not `ready`. While it is open it asks for the state every 3 seconds.
 
 - Title `Set up the chat`. `PaintPilot paints with Claude Code, a program by Anthropic that runs on your computer. You need an account there, and Anthropic charges you for
   its use. PaintPilot gets none of that money and never sees your password.`
 - Step 1 `Install Claude Code`: the command in a read-only line, `Copy`, and `Open Terminal, paste this and press Enter.` (Windows: `Open PowerShell, ...`). A link `What does this do?` to the setup page.
 - Step 2 `Sign in`: button `Open the sign-in`, and `A terminal window and your browser open. Follow the steps there.`
-- Step 3 `Ready`: `You can chat now.` and `Start`.
+- Step 3 `Ready`: `You can chat now.` and `Start`, which closes the window and sends the message that was kept, if there is one.
 - Done steps get a check mark; the first that is not done is open. `Later` closes; painting by hand works without it.
 - State `unknown` shows step 2 and `PaintPilot cannot see whether you are signed in. Try a message in the chat.`
 
@@ -73,11 +74,11 @@ the start screen, and on the chat tab while the state is not `ready`. While it i
 
 ## 6. Acceptance criteria
 
-1. Given no Claude Code, when PaintPilot starts, then the window shows step 1 with the command for this system.
+1. Given no Claude Code, when PaintPilot starts, then no window opens. When he sends his first message, the window shows step 1 with the command for this system.
 2. Given it gets installed meanwhile, then within 5 seconds step 1 is done, without a restart.
 3. Given he is signed out and presses the button, then a terminal runs `claude auth login`. After signing in, step 3 shows.
-4. Given all is ready at the start, then no window opens.
-5. Given `Later`, then painting by hand works, and the window does not come back by itself in this run.
+4. Given all is ready, when he sends a message, then no window opens. Given it became ready in the window, then `Start` sends the kept message once.
+5. Given `Later`, then painting by hand works, his message is still in the text field, and the window only comes back when he sends or asks for it.
 6. Given any path, then no answer to the page and no log holds the account's e-mail address or a token.
 
 ## 7. Tests
@@ -102,11 +103,11 @@ that the maintainer's own sign-in stays untouched.
 
 - PaintPilot shows the install command and does not run it: proposed by Claude, so that nothing is installed behind the user's back.
 - D4 stays: the user's own Claude Code, no keys.
+- The window opens at the first message and not at the start: waldo in the chat, 2026-12-29, together with spec 0038.
 
 **Open, for the maintainer:**
 
-1. Open the window by itself (recommended), or only after a click?
-2. **Selling PaintPilot.** The page of Anthropic allows the sign-in, but also forbids sending requests through subscriptions "on behalf of" users. Whether a *paid*
+1. **Selling PaintPilot.** The page of Anthropic allows the sign-in, but also forbids sending requests through subscriptions "on behalf of" users. Whether a *paid*
    program that starts Claude Code falls under that is not clear. Ask Anthropic in writing before it is sold. For a free PaintPilot nothing changes from today.
 
 **Untried:** `claude auth login` in a window opened this way, on all three systems.

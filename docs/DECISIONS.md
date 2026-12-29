@@ -6,7 +6,7 @@ Choices that hold until the maintainer changes them. A new one gets the next num
 |---|---|---|
 | D1 | PaintPilot reads and writes PrusaSlicer 3.0 projects itself. It does not need a running PrusaSlicer to paint | The beta changes; its own server is limited |
 | D2 | PrusaSlicer is only started as a separate program: to make a project, to look up mixes and to slice | It is AGPL, this is MIT |
-| D3 | It is a page in the browser, served on 127.0.0.1 by a Python package. No Mac or Windows app, no hosted website | One version for every system. Hosting means paying for everyone, and uploading paid models |
+| D3 | It is a page in the browser, served on 127.0.0.1 by a Python package. No Mac or Windows app, no hosted website. **One exception: D17** | One version for every system. Hosting means paying for everyone, and uploading paid models |
 | D4 | The chat runs the user's own Claude Code. No API keys. Other AI programs can use the same tools over MCP | Nobody's keys pass through this project |
 | D5 | Parts of the shape come first: every tool paints up to an edge of the model. Brush and lasso are for what has no edge | Paint that follows one view is wrong from the other sides |
 | D6 | After a message the app repairs what was certainly missed, and shows what is doubtful | Silent guesses look like mistakes |
@@ -20,3 +20,4 @@ Choices that hold until the maintainer changes them. A new one gets the next num
 | D14 | Releases are GitHub releases, marked as preview until PrusaSlicer 3.0 is final. PyPI later | It needs an account of the maintainer |
 | D15 | CI runs on GitHub's machines only, never on a runner of the maintainer | In a public repository anybody can send code to CI |
 | D16 | PaintPilot may also support Bambu Studio and OrcaSlicer (2026-12-29, waldo in the chat with Claude: "yes, drop D10"). Replaces D10 | Far more people print in colour with those, and they store paint nearly the same way |
+| D17 | The demo is a static page on GitHub Pages with a recording: no AI, no upload, no counting (2026-12-29, waldo in the chat with Claude: "yes, approve all three"). The one exception to D3 | People see it work before they install anything, and neither reason of D3 applies |
