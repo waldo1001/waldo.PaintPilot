@@ -18,10 +18,13 @@ and nobody has used it there yet. It slices, but **nothing was printed with it y
 
 ## Install and start
 
+You need Windows, Linux, or a Mac with Apple silicon (M1 or newer). On an Intel Mac it cannot be installed: a library it needs has no version for it.
+
 1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/), a small program that brings Python and everything else along.
 2. For the chat: install [Claude Code](https://code.claude.com/docs) and sign in once with `claude`. It uses your own Claude account.
 3. For STL files, mixes and the print check: install [PrusaSlicer 3.0.0-beta1](https://github.com/prusa3d/PrusaSlicer/releases/tag/version_3.0.0-beta1).
    On a Mac drag it to Applications; on Windows extract the zip in Downloads. Another place: set `PAINTPILOT_SLICER` to the program file.
+   On Linux this does not work yet, because the beta is a Flatpak only: you can paint an existing project, but not start from an STL.
    This says what is missing:
 
    ```
@@ -34,7 +37,7 @@ and nobody has used it there yet. It slices, but **nothing was printed with it y
 uvx --from https://github.com/waldo1001/waldo.PaintPilot/releases/download/v0.1.0/paintpilot-0.1.0-py3-none-any.whl paintpilot app
 ```
 
-Your browser opens with PaintPilot. The first start downloads about 600 MB of Python libraries. Stop it with Ctrl+C.
+Your browser opens with PaintPilot. The first start downloads about 100 MB of Python and libraries, which take about 600 MB on disk. Stop it with Ctrl+C.
 
 For the newest code instead of the release, put `git+https://github.com/waldo1001/waldo.PaintPilot` in the place of the address (this needs git).
 

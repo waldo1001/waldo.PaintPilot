@@ -22,4 +22,4 @@ First public preview.
 
 Not tested yet: a real print, and use on a real Windows or Linux computer. The automatic tests run there, on Windows also with the real
 PrusaSlicer 3.0.0-beta1. On Linux that beta is a Flatpak only, which PaintPilot cannot use yet. There you can paint
-a project that was made on another computer, but not start from an STL. [What was tested](https://github.com/waldo1001/waldo.PaintPilot/blob/main/docs/TESTED.md).
+a project that was made on another computer, but not start from an STL. An Intel Mac cannot install PaintPilot. [What was tested](https://github.com/waldo1001/waldo.PaintPilot/blob/main/docs/TESTED.md).
