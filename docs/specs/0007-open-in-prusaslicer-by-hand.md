@@ -100,7 +100,7 @@ Try the steps once with the beta on a real Windows computer.
 **Deviations**
 
 - On a Mac the last step is `Press Cmd+Shift+G, paste the path and press Enter twice.`, not the text of section 5: that is what `OPEN_PROJECT` in `slicer.py` does,
-  and that was seen to work. Decided by the writer of the spec.
+  and the script was seen to work. Decided by the writer of the spec.
 - On Windows `explorer.exe` is started by its full path (`SystemRoot`), so that a program of that name in the current folder is not run. The command line
   is the one of section 5.
 - `open -R` or `xdg-open` that ends with another code than 0 counts as failed.
@@ -117,4 +117,4 @@ Try the steps once with the beta on a real Windows computer.
 **Not tested**
 
 - A real Windows or Linux computer, a real PrusaSlicer window, and a real file manager.
-- Step 3 in the open window of macOS: pasting may only work after `/` or Cmd+Shift+G. This was not tried.
+- Pasting by hand in the open window of macOS after Cmd+Shift+G. The script goes the same way, but fills the field without the clipboard.

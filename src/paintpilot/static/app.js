@@ -704,6 +704,7 @@ async function pickProject(event) {
 }
 $('slicer').onclick = async () => {
   const button = $('slicer');
+  closeHand();  // what it says is about the last try
   button.disabled = true;
   say(`${$('save').classList.contains('unsaved') ? 'Saving, then opening' : 'Opening'} in PrusaSlicer...`);
   try {
