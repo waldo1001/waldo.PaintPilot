@@ -1,8 +1,8 @@
 ---
 issue: 37
 title: Try PaintPilot on an example, without a model of your own
-status: draft
-approved:
+status: approved
+approved: 2026-12-29, by waldo in the chat with Claude: "yes, approve all three, update #31 and merge"
 depends: [36]
 ---
 
@@ -116,14 +116,11 @@ Claude Code: the first sentence for real. Look at the chest from the front and t
 
 ## 9. Decisions
 
-- Everything here is proposed by Claude, after "yes, write the draft specs and create the issues" (waldo, 2026-12-29). That was a yes to writing, not to building.
+Proposed by Claude, approved by waldo in the chat on 2026-12-29:
 
-**Open, for the maintainer:**
-
-1. **With Claude Code there, paint for real or play?** Recommended: for real, because that is the product. It takes about half a minute and uses his Claude account. The other way: always play
-   first, which is sure and quick, but may feel like a trick.
-2. **The example cannot be printed.** Recommended for now: it needs printer settings, so PrusaSlicer. The other way: with PrusaSlicer there, ask for the printer and make a real project.
-3. **Opening it again** brings back his old paint (recommended, as with every project), or always a clean chest?
+- With Claude Code there, a sentence is painted for real, because that is the product. It takes about half a minute and uses the user's own Claude account.
+- The example cannot be printed: that needs printer settings, so PrusaSlicer.
+- Opening the example again brings back the old paint and chat, as with every project.
 
 **Next to spec 0034:** both write a project without PrusaSlicer. Whoever is built second uses the writer of the first.
 

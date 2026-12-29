@@ -1,8 +1,8 @@
 ---
 issue: 36
 title: See PaintPilot work in the browser, before installing anything
-status: draft
-approved:
+status: approved
+approved: 2026-12-29, by waldo in the chat with Claude: "yes, approve all three, update #31 and merge"
 depends: []
 ---
 
@@ -27,8 +27,7 @@ a film (#15); a shorter README.
 - New reach? No.
 - Dependency? No. three.js is there already (MIT).
 - Stored format? A new file `chest.json`, only read by PaintPilot itself.
-- **Against D3** ("no hosted website"). The reasons of D3 are paying for everyone and uploading paid models; neither happens here. It still needs the
-  maintainer's yes, see section 9.
+- D3 says "no hosted website". D17 allows this page: a recording only.
 - "No models in the repository": the chest is code, and the recording holds paint, not the mesh.
 
 ## 4. Verified
@@ -99,7 +98,7 @@ in the job that publishes. Actions are pinned to a commit, as in the other workf
 
 **README**, right under the picture: `**[See it work in your browser](https://waldo1001.github.io/waldo.PaintPilot/)**, nothing to install.`
 
-On approval, a new decision that adds to D3: `The demo is a static page with a recording. It has no AI, no upload and no counting.`
+The page keeps to D17: no AI, no upload, no counting.
 
 ## 6. Acceptance criteria
 
@@ -132,14 +131,11 @@ Record for real. Look at each step from the front and the back: the right things
 
 ## 9. Decisions
 
-- Everything here is proposed by Claude, after "yes, write the draft specs and create the issues" (waldo, 2026-12-29). That was a yes to writing, not to building.
+Proposed by Claude, approved by waldo in the chat on 2026-12-29:
 
-**Open, for the maintainer:**
-
-1. **An exception to D3** for a page with a recording only? Recommended: yes. Without it this spec is dropped; spec 0037 then needs only `example.py` and the recording.
-2. **The chest, or a real model** with a free licence, see #15? Recommended: the chest first, because it needs nobody's permission. A figure would impress more, but it is a model in
-   the repository, which the rules forbid.
-3. The third sentence, the ghost chest: keep it, or something else that shows what PaintPilot can do?
+- A public page with a recording only, as an exception to D3: see D17.
+- The chest made by code, not a real model: it needs nobody's permission, and no model gets into the repository. #15 stays open for a film.
+- The three sentences of section 5, the ghost chest included.
 
 **Untried:** the recording itself, so also whether Claude paints this chest well and how long it takes. The page on a real phone. Publishing on GitHub Pages.
 

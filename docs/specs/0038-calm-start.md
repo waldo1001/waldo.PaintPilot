@@ -1,8 +1,8 @@
 ---
 issue: 38
 title: A start screen with only what you need at that moment
-status: draft
-approved:
+status: approved
+approved: 2026-12-29, by waldo in the chat with Claude: "yes, approve all three, update #31 and merge"
 depends: []
 ---
 
@@ -109,13 +109,10 @@ picture. Bring a stand-in for Claude Code back in between and press `Try again`.
 
 ## 9. Decisions
 
-- Everything here is proposed by Claude, after "yes, write the draft specs and create the issues" (waldo, 2026-12-29). That was a yes to writing, not to building.
+Proposed by Claude, approved by waldo in the chat on 2026-12-29:
 
-**Open, for the maintainer:**
-
-1. **Say nothing about missing programs at the start** (recommended), or one quiet line such as `The chat is not set up yet`? Saying nothing gives a calm start, but he finds out later.
-2. **This changes spec 0031**, which is a draft too: there the window for Claude Code opens by itself at the start. Recommended: only when he sends his first message. Its
-   sections 5, 6 and 9 then have to be changed before it is approved.
+- Nothing about missing programs at the start, except behind `What does PaintPilot need?`. The start is calm; the price is that he finds out later.
+- The window for Claude Code opens when he sends a message, not at the start. The draft of spec 0031 was changed to fit, and now comes after this one.
 
 **Untried:** what Claude Code answers when it is not signed in. Criterion 4 does not depend on its text, only on `failed` and `loggedIn`.
 
