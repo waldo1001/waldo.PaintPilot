@@ -1,11 +1,18 @@
 name: CI
 
-# On GitHub's own machines only (D15). No secrets are used here, so it is safe for pull requests from forks.
+# On GitHub's machines. The Mac test can run on the maintainer's Mac mini instead (D17, docs/ci-runner.md): when the repository variable
+# MAC_RUNNER is "own", or for a manual start with "own". Never for a fork or Dependabot. No secrets are used here.
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      mac:
+        description: "Where the Mac test runs: auto (what MAC_RUNNER says) or own (the maintainer's Mac mini)"
+        type: choice
+        options: [auto, own]
+        default: auto
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -37,7 +44,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, windows-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: >-
+      ${{ matrix.os == 'macos-latest'
+      && (vars.MAC_RUNNER == 'own' || inputs.mac == 'own')
+      && (github.event_name != 'pull_request'
+      || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'))
+      && fromJSON('["self-hosted", "paintpilot"]') || matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

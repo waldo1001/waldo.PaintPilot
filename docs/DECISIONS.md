@@ -18,5 +18,6 @@ Choices that hold until the maintainer changes them. A new one gets the next num
 | D12 | Behaviour changes need an approved spec. The number of a spec is the number of its issue | No second numbering to keep in step |
 | D13 | Agents of the maintainer may merge an approved spec or a fix after a LAND verdict and green CI. Pull requests by others wait for the maintainer (2026-12-29) | Work goes on while he is away |
 | D14 | Releases are GitHub releases, marked as preview until PrusaSlicer 3.0 is final. PyPI later | It needs an account of the maintainer |
-| D15 | CI runs on GitHub's machines only, never on a runner of the maintainer | In a public repository anybody can send code to CI |
+| D15 | CI runs on GitHub's machines only, never on a runner of the maintainer. **Replaced 2026-12-29, see D17** | In a public repository anybody can send code to CI |
 | D16 | PaintPilot may also support Bambu Studio and OrcaSlicer (2026-12-29, waldo in the chat with Claude: "yes, drop D10"). Replaces D10 | Far more people print in colour with those, and they store paint nearly the same way |
+| D17 | The Mac test of CI may run on the maintainer's Mac mini, as a user of its own that cannot read his files. Never for forks or Dependabot; Windows, Linux and releases stay on GitHub. Every outside contributor needs approval before CI runs (2026-12-29, waldo in the chat with Claude: "mini2, separate user"). Replaces D15. See [ci-runner.md](ci-runner.md) | He wants his own runners, as for his other projects. The user and the approval limit what sent code can do |
