@@ -48,14 +48,14 @@ jobs:
           $told
           if ("$told" -notmatch "ok\s+Data folder") { throw "PaintPilot did not run" }
           exit 0
-      - name: The page answers
+      - name: A double-click, without arguments, until the page answers
         shell: pwsh
         run: |
           $env:PATH = "C:\Windows\System32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"
           Set-Location "$env:RUNNER_TEMP\a folder & more"
-          Start-Process -FilePath .\PaintPilot.bat -ArgumentList "app --no-browser --port 8895"
+          Start-Process -FilePath .\PaintPilot.bat
           foreach ($i in 1..60) {
-            try { $page = Invoke-WebRequest http://127.0.0.1:8895/ -UseBasicParsing; break } catch { Start-Sleep 2 }
+            try { $page = Invoke-WebRequest http://127.0.0.1:8737/ -UseBasicParsing; break } catch { Start-Sleep 2 }
           }
           if ("$($page.Content)" -notmatch "<title>PaintPilot") { throw "no page" }
           "The page answers"

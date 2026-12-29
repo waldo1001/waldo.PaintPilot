@@ -14,6 +14,8 @@ echo.
 choice /c YN /m "Install uv now"
 if errorlevel 2 goto refused
 if not errorlevel 1 goto refused
+rem Started from PowerShell 7, the older one that is called here would look for its modules in the wrong place.
+set "PSModulePath="
 powershell -NoProfile -ExecutionPolicy ByPass -Command "irm https://astral.sh/uv/install.ps1 | iex"
 where uvx >nul 2>nul
 if not errorlevel 1 goto start

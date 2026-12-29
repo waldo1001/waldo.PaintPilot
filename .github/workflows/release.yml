@@ -31,6 +31,7 @@ jobs:
           path: |
             dist/*.whl
             dist/*.tar.gz
+            dist/PaintPilot.bat
             notes.md
           if-no-files-found: error
 
@@ -63,5 +64,6 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          test -f got/dist/PaintPilot.bat
           gh release create "$GITHUB_REF_NAME" got/dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
             --title "PaintPilot $GITHUB_REF_NAME (preview)" --notes-file got/notes.md
