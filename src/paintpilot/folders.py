@@ -16,9 +16,9 @@ MOST = 1000  # folders, and as many files; a list longer than this helps nobody
 def look(path: str | None = None) -> dict:
     """The folder, or the model file, that ``path`` names. Nothing means the home folder; a relative path starts there."""
     home = os.path.expanduser("~")
-    path = (path or "").strip()
-    if len(path) > 1 and path[0] == path[-1] and path[0] in "\"'":  # Windows: "Copy as path"
-        path = path[1:-1].strip()
+    path = path or ""
+    if not os.path.exists(os.path.join(home, os.path.expanduser(path))):  # a name may end in a space
+        path = _pasted(path)
     full = os.path.abspath(os.path.join(home, os.path.expanduser(path)))
     try:
         if not stat.S_ISDIR(os.stat(full).st_mode):
@@ -50,6 +50,14 @@ def look(path: str | None = None) -> dict:
     up = os.path.dirname(full)
     return {"folder": full, "up": None if up == full else up, "folders": folders[:MOST], "files": files[:MOST],
             "more": len(folders) > MOST or len(files) > MOST, "places": _places(home)}
+
+
+def _pasted(path: str) -> str:
+    """Without the spaces and quotes that come along when a path is pasted."""
+    path = path.strip()
+    if len(path) > 1 and path[0] == path[-1] and path[0] in "\"'":  # Windows: "Copy as path"
+        path = path[1:-1].strip()
+    return path
 
 
 def _hidden(entry: os.DirEntry) -> bool:

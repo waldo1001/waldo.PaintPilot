@@ -58,6 +58,28 @@ def test_a_file_and_a_pasted_path(tmp_path, monkeypatch):
         assert str(told.value) == f"{gone} does not exist"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows cuts the spaces off the end of a name")
+def test_a_name_that_ends_in_a_space(tmp_path):
+    (tmp_path / "kit ").mkdir()
+    (tmp_path / "kit " / "a.stl").write_bytes(b"solid")
+    row = folders.look(str(tmp_path))["folders"][0]  # what a click on the row sends back
+    assert folders.look(row["path"])["folder"] == str(tmp_path / "kit ")
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux keeps names that are no text")
+def test_a_name_that_is_not_utf8(tmp_path):
+    inside = os.fsencode(tmp_path)
+    try:
+        with open(os.path.join(inside, b"caf\xe9.stl"), "wb"):
+            pass
+        os.mkdir(os.path.join(inside, b"\xff"))
+    except OSError:
+        pytest.skip("this file system refuses such names")
+    (tmp_path / "good.stl").write_bytes(b"x")
+    got = page().post("/api/folder", json={"path": str(tmp_path)})
+    assert got.status_code == 200 and got.json()["folders"] == [] and names(got.json()["files"]) == ["good.stl"]
+
+
 def test_no_permission(tmp_path, monkeypatch):
     def refuse(path):
         raise PermissionError(13, "Permission denied")
@@ -156,8 +178,8 @@ def test_the_mac_window_or_ours(monkeypatch):
         assert web.choose_file() == ours
         assert page().post("/api/choose", json={}).json() == ours
     monkeypatch.setattr(web.sys, "platform", "darwin")
-    answers(stdout="/Users/a/skull.stl\n")
-    assert web.choose_file() == {"path": "/Users/a/skull.stl"}
+    answers(stdout="/Users/me/skull.stl\n")
+    assert web.choose_file() == {"path": "/Users/me/skull.stl"}
     answers(1, stderr="execution error: User canceled. (-128)")
     assert web.choose_file() == {"path": None}
     answers(1, stderr="execution error: Not authorized. (-1743)")

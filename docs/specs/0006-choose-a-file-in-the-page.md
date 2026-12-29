@@ -1,7 +1,7 @@
 ---
 issue: 6
 title: Choose a model in the page on Windows and Linux
-status: approved
+status: built
 approved: 2026-12-29, by waldo in the chat with Claude, before the night: "Also Windows and Linux", for the file window, finding PrusaSlicer and the start check
 depends: []
 ---
@@ -111,3 +111,17 @@ By Claude, within the maintainer's yes of 2026-12-29:
 None.
 
 ## 11. Built
+
+Built as written, with these deviations and additions:
+
+- Quotes and spaces around a path are removed only when the path as given does not exist, so that a folder whose name ends in a space opens.
+- When the folder of the last project cannot be opened, the window starts in the home folder.
+- A name that is not UTF-8 (possible on Linux) is left out; it cannot be sent to the page.
+- The Linux shortcuts are named by their path (`/media/<user>`, `/mnt`), as the Windows drives are.
+- A Mac window that times out, or an `osascript` that cannot start, also gives the window in the page.
+- After the review: while `/api/folder` has not answered after 300 ms, the window says `Looking...`.
+- Also added: a test for the hidden attribute on Windows, a line in the CHANGELOG, `folders.py` in the file table of the README.
+
+Measured: in headless Chrome on a Mac with `web.sys.platform` set to `linux`, at 1280 and 800 pixels wide: open, shortcuts, up and down, a pasted path, the messages, Escape, and a small STL opened as a new project.
+
+Not tested: a real Windows or Linux computer (only CI), the `/media` and `/mnt` shortcuts, the real Mac window failing, and the page script has no automated test.

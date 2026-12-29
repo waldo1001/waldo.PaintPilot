@@ -611,10 +611,12 @@ let opener = null, upTo = null, asking = 0;
 function closeBrowse() { if ($('browseBox').hidden) return; asking++; $('browseBox').hidden = true; opener?.focus(); }
 async function showFolder(path) {
   const mine = ++asking;
+  const slow = setTimeout(() => { if (mine === asking) $('browseNote').textContent = 'Looking...'; }, 300);  // a sleeping disk or a network drive
   let found;
   try {
     found = await (await fetch('/api/folder', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path }) })).json();
   } catch (e) { found = { error: 'No connection with PaintPilot' }; }
+  clearTimeout(slow);
   if (mine !== asking) return;  // closed, or another folder was asked for since
   if (found.error) { $('browseNote').textContent = found.error; return; }
   if (found.file) { closeBrowse(); return openProject(found.file); }
