@@ -27,7 +27,7 @@ def painted(tmp_path_factory):
     """A 20 mm cube: toolhead 1 below, 3 in the middle, a mix of 2 and 4 on top, a green spot of 5 in front."""
     folder = tmp_path_factory.mktemp("slicer")
     session = Session()
-    session.create(write_stl(folder / "cube.stl", *cube(cells=3)), str(folder / "cube.3mf"))
+    session.create(write_stl(folder / "cube.stl", *cube(cells=3)), str(folder / "cube.3mf"), printer=slicer.XL5)
     mix = session.define_mix([(2, 0.5), (4, 0.5)])["id"]
     session.fill_all(1)
     session.height_band(6, 12, 3)
