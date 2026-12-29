@@ -60,11 +60,11 @@ jobs:
             hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/ps/disk" ps.dmg
             ls disk
             cp -R disk/*.app .
-            hdiutil detach disk
+            hdiutil detach "$PWD/disk"
             program=$(ls -d "$PWD"/*.app/Contents/MacOS/PrusaSlicer)
           else
             echo "$SHA256  ps.zip" | sha256sum -c -
-            unzip -q ps.zip
+            /c/Windows/System32/tar.exe -xf ps.zip  # this one reads zip files
             program=$(cygpath -w "$(ls "$PWD"/*/PrusaSlicer.exe)")
           fi
           echo "PAINTPILOT_SLICER=$program" >> "$GITHUB_ENV"
