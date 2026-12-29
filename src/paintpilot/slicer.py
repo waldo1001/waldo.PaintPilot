@@ -65,10 +65,14 @@ def _windows_folders() -> list[tuple[str, str]]:
     return out
 
 
+def _may_run(program: str) -> bool:
+    return os.path.isfile(program) and os.access(program, os.X_OK)
+
+
 def _installed() -> list[tuple[tuple, str]]:
     """Every PrusaSlicer 3 on this computer: version key and program. On Linux there is only the Flatpak, which we cannot use."""
     found = _mac_apps() if sys.platform == "darwin" else _windows_folders() if sys.platform == "win32" else []
-    return [(key, program) for text, program in found if (key := _version(text)) and key[0] == 3]
+    return [(key, program) for text, program in found if (key := _version(text)) and key[0] == 3 and _may_run(program)]
 
 
 def find() -> str | None:
@@ -91,7 +95,7 @@ def settings_folder() -> str:
 
 def available() -> bool:
     program = find()
-    return bool(program) and os.path.isfile(program) and os.access(program, os.X_OK)
+    return bool(program) and _may_run(program)
 
 
 def missing() -> str:

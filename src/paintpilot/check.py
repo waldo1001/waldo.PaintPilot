@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import subprocess
 import tempfile
 
 from . import library, slicer
 from .chat import Claude
+
+LIMIT = 20  # seconds for Claude Code to say whether it is signed in
 
 
 def look(chat: bool = True, claude: Claude | None = None) -> list[dict]:
@@ -36,16 +39,38 @@ def _claude(claude: Claude) -> dict:
         return _row("Claude Code", False, "Claude Code was not found. It is needed for the chat. Install it from "
                     'https://code.claude.com/docs/en/setup and start "claude" once to sign in.')
     # What it answers holds the e-mail address of the account: only loggedIn is read, nothing is passed on.
-    around = {**os.environ, "PATH": os.path.dirname(program) + os.pathsep + os.environ.get("PATH", "")}
     try:
-        done = subprocess.run([program, "auth", "status"], capture_output=True, encoding="utf-8", errors="replace", timeout=20,
-                              stdin=subprocess.DEVNULL, env=around)
-        told = json.loads(done.stdout)
+        told = json.loads(_auth_status(program))
     except (OSError, subprocess.SubprocessError, ValueError):
         told = None
     if isinstance(told, dict) and told.get("loggedIn") is False:
         return _row("Claude Code", False, 'Claude Code is not signed in. Start "claude" in a terminal once and follow the steps.')
     return _row("Claude Code", True, "found, signed in" if isinstance(told, dict) and told.get("loggedIn") is True else "found")
+
+
+def _auth_status(program: str) -> str:
+    """What ``claude auth status`` says. It can be a .cmd file or a script that starts another program, which then holds
+    the output too: so the output goes to a file and not to a pipe, and after the limit everything it started is ended."""
+    around = {**os.environ, "PATH": os.path.dirname(program) + os.pathsep + os.environ.get("PATH", "")}
+    with tempfile.TemporaryFile() as answer:
+        process = subprocess.Popen([program, "auth", "status"], stdin=subprocess.DEVNULL, stdout=answer, stderr=subprocess.DEVNULL,
+                                   env=around, start_new_session=True)  # a group of its own, so that it can be ended as one
+        try:
+            process.wait(LIMIT)
+        finally:
+            _end(process)
+        answer.seek(0)
+        return answer.read().decode("utf-8", "replace")
+
+
+def _end(process: subprocess.Popen) -> None:
+    Claude.stop(process)
+    if os.name == "posix":
+        try:
+            os.killpg(process.pid, signal.SIGKILL)  # what it started and left behind
+        except OSError:
+            pass  # nothing left
+    process.wait(5)
 
 
 def _folder() -> dict:

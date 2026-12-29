@@ -24,6 +24,8 @@ def main() -> None:
     if options.command == "check":
         from . import check
 
+        if hasattr(sys.stdout, "reconfigure"):  # a folder name can hold a letter that the code page of Windows has not
+            sys.stdout.reconfigure(errors="replace")
         rows = check.look()
         for row in rows:
             print(f"{'ok' if row['ok'] else 'missing':<7}  {row['what']}: {row['text']}")

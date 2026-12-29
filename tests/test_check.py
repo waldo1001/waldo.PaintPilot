@@ -2,7 +2,9 @@
 
 import os
 import plistlib
+import subprocess
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -172,3 +174,57 @@ def test_the_page_gets_only_what_is_missing(pc, monkeypatch):
         assert missing == {"missing": [f"{slicer.missing()} It is needed for STL and OBJ files, exact mix colours and the print check."]}
         assert client.get("/api/check").status_code == 405
         assert client.post("/api/check", json={}, headers={"origin": "http://example.com"}).status_code == 403
+
+
+def test_a_half_copied_newer_one_does_not_hide_the_working_one(pc, monkeypatch):
+    monkeypatch.setattr(slicer.sys, "platform", "darwin")
+    works = mac_app(pc / "Applications", "PrusaSlicer-3.0.0-beta1", "PrusaSlicer-3.0.0-beta1")
+    half = Path(mac_app(pc / "Applications", "PrusaSlicer-3.0.0-beta2", "PrusaSlicer-3.0.0-beta2"))
+    half.unlink()  # the plist is there already, the program not yet
+    assert slicer.find() == works and slicer.available()
+
+
+CHILD = """\
+import subprocess, sys
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])  # holds our output
+open({number!r}, "w").write(str(child.pid))
+"""
+
+
+@pytest.mark.parametrize("parent_stays", [True, False])
+def test_a_child_that_holds_the_output_does_not_block(pc, monkeypatch, parent_stays):
+    """As claude.cmd on Windows, which starts the real program."""
+    number = pc / "child"
+    script = CHILD.format(number=str(number)) + ("child.wait()\n" if parent_stays else "")
+    if os.name == "nt":
+        (pc / "slow.py").write_text(script, encoding="utf-8")
+        command = program(pc / "claude.cmd", f'@"{sys.executable}" "{pc / "slow.py"}" %*\n')
+    else:
+        command = program(pc / "claude", f"#!{sys.executable}\n{script}")
+    monkeypatch.setattr(check, "LIMIT", 3, raising=False)
+    begun = time.monotonic()
+    row = check.look(claude=chat.Claude(command))[1]
+    assert time.monotonic() - begun < 15
+    assert (row["ok"], row["text"]) == (True, "found")
+    assert number.exists()  # the child really ran
+    if os.name != "nt":
+        assert gone(int(number.read_text()))
+
+
+def gone(process: int) -> bool:
+    for _ in range(50):
+        try:
+            os.kill(process, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def test_a_letter_outside_the_code_page_does_not_crash(tmp_path):
+    """A redirected output on Windows has the code page of the system."""
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PAINTPILOT_DATA": str(tmp_path / "Łódź"), "PAINTPILOT_SLICER": str(tmp_path / "Ł"),
+           "PATH": "", "SHELL": "/bin/sh", "HOME": str(tmp_path / "home"), "USERPROFILE": str(tmp_path / "home")}
+    done = subprocess.run([sys.executable, "-m", "paintpilot", "check"], env=env, capture_output=True, timeout=120)
+    assert done.returncode == 1 and b"Traceback" not in done.stderr, done.stderr
+    assert "Data folder" in done.stdout.decode("cp1252")
