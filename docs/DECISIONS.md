@@ -13,9 +13,10 @@ Choices that hold until the maintainer changes them. A new one gets the next num
 | D7 | Streaks only when asked. They follow the relief, and clean-up tools leave them alone | They are on purpose |
 | D8 | An STL never changes. Its paint goes to `<name>-painted.3mf` beside it | An STL has no place for colours |
 | D9 | The user chooses the printer for a new project; the last choice is filled in | Not everybody has the same printer |
-| D10 | Only PrusaSlicer 3.0 for now, no other slicers | One slicer that works well first |
+| D10 | Only PrusaSlicer 3.0 for now, no other slicers. **Dropped 2026-12-29, see D16** | One slicer that works well first |
 | D11 | Licence MIT. Public on GitHub (2026-12-29) | Simple, and it fits the libraries |
 | D12 | Behaviour changes need an approved spec. The number of a spec is the number of its issue | No second numbering to keep in step |
 | D13 | Agents of the maintainer may merge an approved spec or a fix after a LAND verdict and green CI. Pull requests by others wait for the maintainer (2026-12-29) | Work goes on while he is away |
 | D14 | Releases are GitHub releases, marked as preview until PrusaSlicer 3.0 is final. PyPI later | It needs an account of the maintainer |
 | D15 | CI runs on GitHub's machines only, never on a runner of the maintainer | In a public repository anybody can send code to CI |
+| D16 | PaintPilot may also support Bambu Studio and OrcaSlicer (2026-12-29, waldo in the chat with Claude: "yes, drop D10"). Replaces D10 | Far more people print in colour with those, and they store paint nearly the same way |
