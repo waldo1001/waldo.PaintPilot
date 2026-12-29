@@ -80,6 +80,28 @@ def test_two_parts_keep_their_own_paint(tmp_path):
     assert len(parts[1].paint) == 320 and set(parts[1].paint.values()) == {"0C"}
 
 
+@pytest.mark.parametrize("entry, text", [
+    (project3.FACETS, "[" * 200_000), (project3.PROJECT, '{"a":' * 200_000), (project3.PROJECT, '{"objects": ['), (project3.FACETS, b"\xff\xfe["),
+    (project3.MODEL, "<model><resources>"),
+])
+def test_a_damaged_file_is_called_damaged(tmp_path, entry, text):
+    good, bad = write_project3(tmp_path / "a.3mf", [cube()], facets=[{"id": 20}]), tmp_path / "b.3mf"
+    with zipfile.ZipFile(bad, "w") as z:
+        for name, data in raw(good).items():
+            z.writestr(name, text if name == entry else data)
+    with pytest.raises(PaintError, match="b.3mf is damaged"):
+        Session().open(str(bad))
+
+
+def test_a_file_with_broken_bytes_is_called_damaged(tmp_path):
+    path = write_project3(tmp_path / "a.3mf", [cube()])
+    data = bytearray(open(path, "rb").read())
+    data[100:140] = bytes(40)
+    (tmp_path / "a.3mf").write_bytes(data)
+    with pytest.raises(PaintError, match="is damaged"):
+        Session().open(path)
+
+
 def test_v2_projects_are_refused_with_a_hint(tmp_path):
     old = write_project2(tmp_path / "old.3mf", *cube(), {0: "8"})
     with pytest.raises(project3.ProjectError, match="import_v2_paint"):

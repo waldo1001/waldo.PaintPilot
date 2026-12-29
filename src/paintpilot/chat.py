@@ -317,6 +317,8 @@ class Chat:
             content = [*content[:-1], {"type": "text", "text": f"[What you two said before, about this model:\n{said}]\n{content[-1]['text']}"}]
             with self.lock:
                 try:
+                    if answer["state"] != "working":
+                        raise PaintError("He stopped it meanwhile.")
                     again = self.agent.start(content, self.tools_at, self.model, None)
                     self.agent.tidy(process)
                     process = self.running = again
