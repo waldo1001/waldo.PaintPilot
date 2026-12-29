@@ -361,6 +361,7 @@ async function refresh() {
   $('start').hidden = Boolean(state.project);
   if (!state.project) {
     version = null;
+    if (!askedMissing) showMissing();
     if (!$('recent').childElementCount) $('recent').replaceChildren(...(state.recent || []).map((path) => element('button', { title: path, onclick: () => openProject(path) }, path.split('/').pop())));
     return;
   }
@@ -377,6 +378,17 @@ async function refresh() {
     look(c.azimuth, c.elevation, c.target, c.scale * Math.min(stage.clientWidth / c.width, stage.clientHeight / c.height));
   }
   version = state.version;
+}
+
+// What is not installed, said on the start screen. Asked once; it can take a moment.
+let askedMissing = false;
+async function showMissing() {
+  askedMissing = true;
+  try {
+    const { missing } = await (await fetch('/api/check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).json();
+    const linked = (text) => text.split(/(https:\/\/\S*[^\s.,])/).map((part, i) => i % 2 ? element('a', { href: part, target: '_blank', rel: 'noopener' }, part) : part);
+    $('missing').replaceChildren(...missing.map((text) => element('p', {}, ...linked(text))));
+  } catch (e) { /* only a hint */ }
 }
 
 async function poll() {

@@ -16,6 +16,7 @@ import sys
 import tempfile
 import threading
 import time
+from pathlib import Path
 
 from PIL import Image
 
@@ -99,10 +100,16 @@ class Claude:
     def __init__(self, command: str = "claude"):
         self.command = command
 
-    def _find(self) -> str | None:
-        """A start from Finder does not know the user's own folders for programs, so ask his shell when needed."""
+    def find(self) -> str | None:
+        """A start from Finder does not know the user's own folders for programs: look where the installer of Claude Code
+        puts it, then ask his shell."""
         found = shutil.which(self.command)
-        if not found and os.sep not in self.command and os.name == "posix":
+        name_only = not os.path.dirname(self.command)
+        if not found and name_only:
+            own = Path.home() / ".local" / "bin" / (self.command + (".exe" if os.name == "nt" else ""))
+            if own.is_file() and os.access(own, os.X_OK):
+                found = str(own)
+        if not found and name_only and os.name == "posix":
             shell = os.environ.get("SHELL", "/bin/zsh")
             try:
                 told = subprocess.run([shell, "-lic", f"command -v {self.command}"], capture_output=True, encoding="utf-8", errors="replace", timeout=15, stdin=subprocess.DEVNULL)
@@ -112,7 +119,7 @@ class Claude:
         return found
 
     def start(self, content: list[dict], tools_at: str, model: str, conversation: str | None) -> subprocess.Popen:
-        program = self._find()
+        program = self.find()
         if not program:
             raise PaintError("Claude Code is not installed. See https://code.claude.com/docs, then start 'claude' once to sign in.")
         servers = {"mcpServers": {"paintpilot": {"type": "http", "url": tools_at}}}

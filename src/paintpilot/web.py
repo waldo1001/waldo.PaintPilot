@@ -20,7 +20,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import library, printers, slicer, strip, views_of_spots
+from . import check, library, printers, slicer, strip, views_of_spots
 from .session import PaintError, Session
 from .view import Camera
 
@@ -355,6 +355,9 @@ def build(session: Session, chat=None, keeper=None) -> Starlette:
     async def post_choose(_):
         return await answer(lambda: {"path": choose_file()})
 
+    async def post_check(_):
+        return await answer(lambda: {"missing": [row["text"] for row in check.look(chat is not None) if not row["ok"]]})
+
     opening = threading.Lock()
 
     def in_slicer() -> dict:
@@ -399,6 +402,7 @@ def build(session: Session, chat=None, keeper=None) -> Starlette:
         routes=[
             *talking,
             Route("/api/choose", post_choose, methods=["POST"]),
+            Route("/api/check", post_check, methods=["POST"]),
             Route("/api/print", get_print),
             Route("/api/print", post_print, methods=["POST"]),
             Route("/api/slicer", post_slicer, methods=["POST"]),
