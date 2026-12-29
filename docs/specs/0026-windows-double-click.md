@@ -32,7 +32,7 @@ model on the file.
 | Fact | Evidence |
 |---|---|
 | The official install command for Windows is `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 \| iex"` | https://docs.astral.sh/uv/getting-started/installation/ |
-| It puts `uvx.exe` in `%USERPROFILE%\.local\bin`, which a window that is open already does not have in PATH | the run of `windows-start.yml` |
+| It puts `uvx.exe` in `%USERPROFILE%\.local\bin`, which a window that is open already does not have in PATH | [run 52483921026](https://github.com/waldo1001/waldo.PaintPilot/actions/runs/52483921026), step "Yes installs uv and starts PaintPilot" |
 | `choice` gives 1 for Y, 2 for N, and 0 or 255 when it is stopped or fails | documentation of `choice` |
 
 ## 5. Contract
@@ -70,4 +70,6 @@ A double-click on a real Windows computer, and a yes for the release that has th
 
 ## 11. Built
 
-As written. Not tested: the blue SmartScreen window of Windows, and a virus scanner.
+As written. All four criteria passed on a real Windows in [run 52483921026](https://github.com/waldo1001/waldo.PaintPilot/actions/runs/52483921026). That run used the package built from the commit through
+`PAINTPILOT_PACKAGE`, not the one of the release. The first run failed: started from PowerShell 7, the installer of uv did not find its modules, so the file
+clears `PSModulePath`. Not tested: the blue SmartScreen window of Windows, and a virus scanner.
