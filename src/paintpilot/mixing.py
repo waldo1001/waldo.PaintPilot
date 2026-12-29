@@ -10,6 +10,8 @@ from __future__ import annotations
 import itertools
 import os
 import struct
+import subprocess
+import sys
 import tempfile
 import threading
 
@@ -46,7 +48,7 @@ def _tiny_project() -> str:
         os.makedirs(slicer.SETTINGS, exist_ok=True)
         corners = np.array([(0, 0, 0), (20, 0, 0), (0, 20, 0), (0, 0, 20)], np.float32)
         faces = [(0, 2, 1), (0, 1, 3), (0, 3, 2), (1, 2, 3)]
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(dir=slicer.SETTINGS) as folder:  # on the same disk, or it cannot be moved
             mesh, made = os.path.join(folder, "mixing.stl"), os.path.join(folder, "mixing.3mf")
             with open(mesh, "wb") as f:
                 f.write(b"\0" * 80 + struct.pack("<I", len(faces)))
@@ -104,7 +106,8 @@ def look_up(colors: list[str], recipes: list) -> bool:
                 small = [tuple((tools.index(t) + 1, r) for t, r in new[i]) for i in rows]
                 for i, color in zip(rows, _ask([colors[t - 1] for t in tools], small)):
                     answers[i] = color
-        except (slicer.SlicerError, OSError, ValueError, KeyError, TimeoutError):
+        except (slicer.SlicerError, subprocess.SubprocessError, OSError, ValueError, KeyError) as error:
+            print(f"PaintPilot: PrusaSlicer did not tell the colours of the mixes: {error}", file=sys.stderr)
             return False
         for recipe, color in zip(new, answers):
             if color:

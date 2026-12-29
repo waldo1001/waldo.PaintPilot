@@ -1,0 +1,75 @@
+name: PrusaSlicer
+
+# The tests that need the real PrusaSlicer 3.0. It is downloaded from its own release page, checked and used as a separate
+# program (D2); nothing of it is kept. Not required for a merge: PrusaSlicer is a beta and its download can be away.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 4 * * 1"
+  pull_request:
+    paths:
+      - .github/workflows/slicer.yml
+      - src/paintpilot/slicer.py
+      - src/paintpilot/printers.py
+      - src/paintpilot/project3.py
+      - src/paintpilot/mixing.py
+      - src/paintpilot/strip.py
+      - tests/test_slicer*.py
+      - tests/test_printers.py
+
+concurrency:
+  group: slicer-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  FROM: https://github.com/prusa3d/PrusaSlicer/releases/download/version_3.0.0-beta1/PrusaSlicer-3.0.0-beta1
+
+jobs:
+  real:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            file: dmg
+            sha256: 37c925e8bded752191f69f3ede8545280e565fff0c5c2a9370f6ba71611caa06
+          - os: windows-latest
+            file: zip
+            sha256: bb47bde9d0faa53d1257d31032bea436358b912aa3813f2bff033eff44887c69
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Get PrusaSlicer
+        env:
+          FILE: ${{ matrix.file }}
+          SHA256: ${{ matrix.sha256 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/ps" && cd "$RUNNER_TEMP/ps"
+          curl -fsSL --retry 3 -o "ps.$FILE" "$FROM.$FILE"
+          if [ "$FILE" = dmg ]; then
+            echo "$SHA256  ps.dmg" | shasum -a 256 -c -
+            hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/ps/disk" ps.dmg
+            ls disk
+            cp -R disk/*.app .
+            hdiutil detach "$PWD/disk"
+            program=$(ls -d "$PWD"/*.app/Contents/MacOS/PrusaSlicer)
+          else
+            echo "$SHA256  ps.zip" | sha256sum -c -
+            /c/Windows/System32/tar.exe -xf ps.zip  # this one reads zip files
+            program=$(cygpath -w "$(ls "$PWD"/*/PrusaSlicer.exe)")
+          fi
+          echo "PAINTPILOT_SLICER=$program" >> "$GITHUB_ENV"
+          echo "PAINTPILOT_SLICER_DATA=$RUNNER_TEMP/ps-settings" >> "$GITHUB_ENV"
+      - run: uv sync --locked
+      - name: PrusaSlicer is found, so that nothing is skipped
+        run: uv run python -c "from paintpilot import slicer; print(slicer.APP); assert slicer.available()"
+      - run: uv run pytest -v -rs --durations=10 tests/test_slicer.py tests/test_printers.py tests/test_mixing.py
