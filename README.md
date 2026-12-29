@@ -67,7 +67,7 @@ browser with a chat next to it. You can open an STL, an OBJ or a PrusaSlicer 3.0
   hands off the keyboard for two seconds. macOS asks once whether the program that started PaintPilot, such as Terminal, may do that
   (Accessibility). An older copy of the model that is open stays in its own tab: close it, and do not save from it.
   On Windows and Linux, and on a Mac when this does not work, the button saves the paint and the page shows what to do: copy the path,
-  choose File, Open project in PrusaSlicer, and paste it (on Linux, press Ctrl+L first). *Show in folder* shows the file. Do not
+  choose File, Open project in PrusaSlicer, and paste it (first press Ctrl+L on Linux, Cmd+Shift+G on a Mac). *Show in folder* shows the file. Do not
   double-click it or drag it into PrusaSlicer: this beta then loses the colour mixes. Nobody has tried these steps with a real
   PrusaSlicer on Windows or Linux yet.
 - **After every message PaintPilot checks the work itself.** Small bits that were clearly missed are repaired at once. Places it is not

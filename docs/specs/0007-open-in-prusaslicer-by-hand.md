@@ -99,6 +99,8 @@ Try the steps once with the beta on a real Windows computer.
 
 **Deviations**
 
+- On a Mac the last step is `Press Cmd+Shift+G, paste the path and press Enter twice.`, not the text of section 5: that is what `OPEN_PROJECT` in `slicer.py` does,
+  and that was seen to work. Decided by the writer of the spec.
 - On Windows `explorer.exe` is started by its full path (`SystemRoot`), so that a program of that name in the current folder is not run. The command line
   is the one of section 5.
 - `open -R` or `xdg-open` that ends with another code than 0 counts as failed.

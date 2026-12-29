@@ -665,7 +665,7 @@ function byHand({ path, saved, trouble, system }) {
   handKeys = system === 'mac' ? 'Cmd+C' : 'Ctrl+C';
   $('handSaved').hidden = !saved;
   $('handTrouble').textContent = trouble;
-  $('handLast').textContent = system === 'linux' ? 'Press Ctrl+L, paste the path and press Enter.' : 'Paste the path as the file name and press Enter.';
+  $('handLast').textContent = { mac: 'Press Cmd+Shift+G, paste the path and press Enter twice.', linux: 'Press Ctrl+L, paste the path and press Enter.' }[system] || 'Paste the path as the file name and press Enter.';
   $('handPath').value = path;
   $('handCopy').textContent = 'Copy the path';
   $('handNote').textContent = '';
