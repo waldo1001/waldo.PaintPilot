@@ -17,7 +17,7 @@ def look(path: str | None = None) -> dict:
     """The folder, or the model file, that ``path`` names. Nothing means the home folder; a relative path starts there."""
     home = os.path.expanduser("~")
     path = path or ""
-    if not os.path.exists(os.path.join(home, os.path.expanduser(path))):  # a name may end in a space
+    if sys.platform == "win32" or not os.path.exists(os.path.join(home, os.path.expanduser(path))):  # elsewhere a name may end in a space
         path = _pasted(path)
     full = os.path.abspath(os.path.join(home, os.path.expanduser(path)))
     try:

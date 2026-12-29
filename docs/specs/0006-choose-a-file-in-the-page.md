@@ -114,7 +114,8 @@ None.
 
 Built as written, with these deviations and additions:
 
-- Quotes and spaces around a path are removed only when the path as given does not exist, so that a folder whose name ends in a space opens.
+- Quotes and spaces around a path are removed only when the path as given does not exist, so that a folder whose name ends in a space opens. On Windows,
+  where no name ends in a space, they are always removed.
 - When the folder of the last project cannot be opened, the window starts in the home folder.
 - A name that is not UTF-8 (possible on Linux) is left out; it cannot be sent to the page.
 - The Linux shortcuts are named by their path (`/media/<user>`, `/mnt`), as the Windows drives are.
