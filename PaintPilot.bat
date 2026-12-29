@@ -2,7 +2,7 @@
 rem Double-click to start PaintPilot on Windows. Close this window to stop it.
 setlocal
 title PaintPilot
-if not defined PAINTPILOT_PACKAGE set "PAINTPILOT_PACKAGE=https://github.com/waldo1001/waldo.PaintPilot/releases/download/v0.1.0/paintpilot-0.1.0-py3-none-any.whl"
+if not defined PAINTPILOT_PACKAGE set "PAINTPILOT_PACKAGE=https://github.com/waldo1001/waldo.PaintPilot/releases/download/v0.1.1/paintpilot-0.1.1-py3-none-any.whl"
 rem The installer of uv puts it here; a window that was open already does not know that yet.
 set "PATH=%PATH%;%USERPROFILE%\.local\bin"
 
