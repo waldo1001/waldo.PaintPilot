@@ -1,6 +1,6 @@
 # What was tested, and what was not
 
-Tested with **PrusaSlicer 3.0.0-beta1 on macOS** (Apple silicon). Times are from that computer.
+Tested with **PrusaSlicer 3.0.0-beta1**. Times are from a Mac with Apple silicon.
 
 | What | Result |
 |---|---|
@@ -11,7 +11,10 @@ Tested with **PrusaSlicer 3.0.0-beta1 on macOS** (Apple silicon). Times are from
 | A whole figure of 2 million triangles painted by the AI in the look of an earlier one | 6 min, 84 steps; some stray specks were left |
 | "Can you streak the coat with the dark colors" | 73 s, streaks along the folds. They also covered other clothes in the same colour |
 | Recognising parts, against 28 models painted by hand, one colour per part | 74 to 81% of the paint right with 300 parts, 87 to 91% with 1000. Models with colours that do not follow the shape do worse |
-| Windows and Linux | The automatic tests run there. Nobody has used it there yet |
+| A new user on a Mac: install from GitHub, open an STL, one sentence in the chat, save, slice | Works. The sentence took 32 s on a small made-up chest |
+| Windows | The automatic tests, also with the real PrusaSlicer 3.0.0-beta1: make a project, paint, mix, save and slice. Claude Code only as a stand-in. Nobody has used it there yet |
+| An Intel Mac | Cannot install it: numba 0.68 has no version for it |
+| Linux | The automatic tests, without PrusaSlicer: there it is a Flatpak only, which does not work with PaintPilot yet. Nobody has used it there yet |
 | *Open in PrusaSlicer* by hand (Windows, Linux, and a Mac without the menu way) | The page was used in headless Chrome on a Mac with the system made up. The steps were not tried with a real PrusaSlicer, and no file manager was started |
 
 ## Known limits

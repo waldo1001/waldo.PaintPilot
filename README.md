@@ -8,28 +8,38 @@ change what you like with PrusaSlicer's own paint tools, slice and print.
 It works for every Prusa printer that can change filament, from an MMU3 to an XL, and also handles **colour mixes** (PrusaSlicer 3.0's
 virtual extruders, two or three filaments in alternating layers).
 
-**This is a preview.** It works with **PrusaSlicer 3.0.0-beta1** on macOS. It slices, but nothing was printed with it yet.
+![A made-up treasure chest in PaintPilot. The chat says: Make the box brown and the lid dark red. The straps and the lock are gold.](docs/images/chest.png)
+
+*One sentence, 32 seconds. The answer also says which filaments would come closer to what was asked.*
+
+**This is a preview.** It works with **PrusaSlicer 3.0.0-beta1**. It was made and used on macOS; on Windows and Linux only the automatic tests ran,
+and nobody has used it there yet. It slices, but **nothing was printed with it yet**.
 [What was tested](docs/TESTED.md) is honest about the rest.
 
 ## Install and start
+
+You need Windows, Linux, or a Mac with Apple silicon (M1 or newer). On an Intel Mac it cannot be installed: a library it needs has no version for it.
 
 1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/), a small program that brings Python and everything else along.
 2. For the chat: install [Claude Code](https://code.claude.com/docs) and sign in once with `claude`. It uses your own Claude account.
 3. For STL files, mixes and the print check: install [PrusaSlicer 3.0.0-beta1](https://github.com/prusa3d/PrusaSlicer/releases/tag/version_3.0.0-beta1).
    On a Mac drag it to Applications; on Windows extract the zip in Downloads. Another place: set `PAINTPILOT_SLICER` to the program file.
+   On Linux this does not work yet, because the beta is a Flatpak only: you can paint an existing project, but not start from an STL.
    This says what is missing:
 
    ```
-   uvx --from git+https://github.com/waldo1001/waldo.PaintPilot paintpilot check
+   uvx --from https://github.com/waldo1001/waldo.PaintPilot/releases/download/v0.1.0/paintpilot-0.1.0-py3-none-any.whl paintpilot check
    ```
 
 4. Start it:
 
 ```
-uvx --from git+https://github.com/waldo1001/waldo.PaintPilot paintpilot app
+uvx --from https://github.com/waldo1001/waldo.PaintPilot/releases/download/v0.1.0/paintpilot-0.1.0-py3-none-any.whl paintpilot app
 ```
 
-Your browser opens with PaintPilot. The first start downloads about 600 MB of Python libraries. Stop it with Ctrl+C.
+Your browser opens with PaintPilot. The first start downloads about 100 MB of Python and libraries, which take about 600 MB on disk. Stop it with Ctrl+C.
+
+For the newest code instead of the release, put `git+https://github.com/waldo1001/waldo.PaintPilot` in the place of the address (this needs git).
 
 **To change PaintPilot itself:** clone this repository, `uv sync`, and `uv run paintpilot app`.
 
@@ -38,7 +48,7 @@ Your browser opens with PaintPilot. The first start downloads about 600 MB of Py
 The same tools are an MCP server. For Claude Code, from every folder:
 
 ```
-claude mcp add --scope user paintpilot -- uvx --from git+https://github.com/waldo1001/waldo.PaintPilot paintpilot mcp
+claude mcp add --scope user paintpilot -- uvx --from https://github.com/waldo1001/waldo.PaintPilot/releases/download/v0.1.0/paintpilot-0.1.0-py3-none-any.whl paintpilot mcp
 ```
 
 In a clone of this repository, [.mcp.json](.mcp.json) already describes it.

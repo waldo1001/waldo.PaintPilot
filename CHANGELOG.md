@@ -4,6 +4,8 @@ For users. The newest version is on top; the release page shows the same text.
 
 ## Unreleased
 
+## 0.1.0 (2026-12-29)
+
 First public preview.
 
 - Paint a model by chatting, in the browser: "make the belt dark brown", or click a spot and say "this too".
@@ -17,3 +19,7 @@ First public preview.
 - Print check: time, filament, tool changes, and a small colour test.
 - PrusaSlicer 3.0 is found by itself on macOS and Windows, the newest one first. `paintpilot check`, and the start screen,
   say what is missing and what to do.
+
+Not tested yet: a real print, and use on a real Windows or Linux computer. The automatic tests run there, on Windows also with the real
+PrusaSlicer 3.0.0-beta1. On Linux that beta is a Flatpak only, which PaintPilot cannot use yet. There you can paint
+a project that was made on another computer, but not start from an STL. An Intel Mac cannot install PaintPilot. [What was tested](https://github.com/waldo1001/waldo.PaintPilot/blob/main/docs/TESTED.md).
