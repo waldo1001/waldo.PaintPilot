@@ -67,6 +67,7 @@
   #printerBox { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:min(420px,90%); box-sizing:border-box; display:grid; gap:10px; background:#20242a; padding:18px; border-radius:12px; box-shadow:0 8px 40px #0006; z-index:5; } #printerBox[hidden] { display:none; } #printerBox p { margin:0; color:#aab2bd; } #printerBox label { display:grid; grid-template-columns:70px 1fr; align-items:center; } #printerBox select { min-width:0; } #printerGo { background:#ff8a1f; color:#111; border-color:#ff8a1f; font-weight:600; }
   #browseBox { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:min(560px,94%); max-height:calc(100% - 16px); overflow:auto; display:grid; grid-template-columns:minmax(0,1fr); gap:10px; background:#20242a; padding:18px; border-radius:12px; box-shadow:0 8px 40px #0006; z-index:5; } #browseBox label { display:grid; grid-template-columns:1fr; gap:4px; margin:0; } #browseBox p { margin:0; color:#aab2bd; overflow-wrap:anywhere; } #browseBox p:empty { display:none; }
   #places { display:contents; } #entries { list-style:none; margin:0; padding:2px; max-height:50vh; overflow:auto; } #entries li { margin-bottom:4px; } #entries button { display:flex; gap:8px; align-items:center; width:100%; text-align:left; } #entries span.name { flex:1; min-width:0; overflow-wrap:anywhere; }
+  #handBox { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:min(460px,94%); max-height:calc(100% - 16px); overflow:auto; display:grid; grid-template-columns:minmax(0,1fr); gap:10px; background:#20242a; padding:18px; border-radius:12px; box-shadow:0 8px 40px #0006; z-index:5; } #handBox p { margin:0; color:#aab2bd; } #handBox p:empty { display:none; } #handBox ol { margin:0; padding-left:20px; } #handCopy { background:var(--on); color:#1b1206; border-color:var(--on); font-weight:600; }
   #review { position:absolute; left:50%; bottom:14px; transform:translateX(-50%); display:flex; gap:6px; align-items:center; background:#20242af2; padding:7px 8px 7px 13px; border-radius:10px; white-space:nowrap; } #reviewText { margin-right:6px; }
   .pin.doubt { width:46px; height:46px; margin:-23px 0 0 -23px; background:none; }
   #quick { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px; } #quick button { padding:2px 9px; font-size:12px; border-radius:12px; } #quick .name { border-style:dashed; color:var(--soft); }
@@ -94,7 +95,14 @@
     <div class="row"><button id="browseUp">Up</button><span class="row" id="places"></span></div>
     <p id="browseNote" role="status"></p>
     <ul id="entries"></ul>
-    <div class="row"><button id="browseCancel">Cancel</button></div></div></div>
+    <div class="row"><button id="browseCancel">Cancel</button></div></div>
+  <div id="handBox" role="dialog" aria-labelledby="handTitle" hidden><h1 id="handTitle">Open it in PrusaSlicer 3.0</h1>
+    <p id="handSaved">The paint is saved.</p><p id="handTrouble"></p>
+    <ol><li>Copy the path.</li><li>In PrusaSlicer 3.0, choose File, Open project.</li><li id="handLast"></li></ol>
+    <input type="text" id="handPath" aria-label="Path of the project" readonly spellcheck="false">
+    <div class="row"><button id="handCopy">Copy the path</button><button id="handShow">Show in folder</button><button id="handClose">Close</button></div>
+    <p id="handNote" role="status"></p>
+    <p>Do not double-click the file and do not drag it into PrusaSlicer: this beta then loses the colour mixes.</p></div></div>
 <aside>
   <section id="top">
     <div class="row"><h1>PaintPilot</h1><button id="open">Open...</button><button id="undo">Undo</button><button id="redo">Redo</button><button id="save">Save</button></div>

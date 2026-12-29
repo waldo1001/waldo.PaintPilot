@@ -330,6 +330,8 @@ def build(session: Session, chat=None, keeper=None) -> Starlette:
         try:
             slicer.show(path)
             return ""
+        except slicer.ByHand as error:
+            return f"{error} Open {path} in PrusaSlicer with File, Open project.".strip()
         except (slicer.SlicerError, subprocess.SubprocessError) as error:
             return str(error)
 
@@ -388,10 +390,27 @@ def build(session: Session, chat=None, keeper=None) -> Starlette:
                 path = session.project.path
             try:
                 return {**slicer.show(path), "saved": bool(saved)}
+            except slicer.ByHand as error:  # the page says how, so this is no error
+                system = {"darwin": "mac", "win32": "windows"}.get(sys.platform, "linux")
+                return {"by_hand": True, "path": path, "saved": bool(saved), "trouble": str(error), "system": system}
             except (slicer.SlicerError, subprocess.SubprocessError) as error:
                 raise PaintError(("The paint is saved. " if saved else "") + str(error)) from error
         finally:
             opening.release()
+
+    def reveal() -> dict:
+        """Show the open project in the file manager. The page gives no path."""
+        with session.lock:
+            session._need_project()
+            path = session.project.path
+        try:
+            slicer.reveal(path)
+        except slicer.SlicerError as error:
+            raise PaintError(str(error)) from error
+        return {}
+
+    async def post_reveal(_):
+        return await answer(reveal)
 
     async def get_print(_):
         return JSONResponse(printing.state())
@@ -424,6 +443,7 @@ def build(session: Session, chat=None, keeper=None) -> Starlette:
             Route("/api/print", get_print),
             Route("/api/print", post_print, methods=["POST"]),
             Route("/api/slicer", post_slicer, methods=["POST"]),
+            Route("/api/reveal", post_reveal, methods=["POST"]),
             Route("/", lambda _: FileResponse(STATIC / "index.html")),
             Route("/api/state", get_state),
             Route("/api/mesh", get_mesh),

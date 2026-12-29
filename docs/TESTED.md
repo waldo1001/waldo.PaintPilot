@@ -12,6 +12,7 @@ Tested with **PrusaSlicer 3.0.0-beta1 on macOS** (Apple silicon). Times are from
 | "Can you streak the coat with the dark colors" | 73 s, streaks along the folds. They also covered other clothes in the same colour |
 | Recognising parts, against 28 models painted by hand, one colour per part | 74 to 81% of the paint right with 300 parts, 87 to 91% with 1000. Models with colours that do not follow the shape do worse |
 | Windows and Linux | The automatic tests run there. Nobody has used it there yet |
+| *Open in PrusaSlicer* by hand (Windows, Linux, and a Mac without the menu way) | The page was used in headless Chrome on a Mac with the system made up. The steps were not tried with a real PrusaSlicer, and no file manager was started |
 
 ## Known limits
 

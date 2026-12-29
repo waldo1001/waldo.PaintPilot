@@ -1,7 +1,7 @@
 ---
 issue: 7
 title: Open in PrusaSlicer helps on Windows and Linux
-status: approved
+status: built
 approved: 2026-12-29, by waldo in the chat with Claude, before the night: "Also Windows and Linux", for the file window, finding PrusaSlicer and the start check
 depends: [5, 6]
 ---
@@ -94,3 +94,27 @@ By Claude, within the maintainer's yes of 2026-12-29:
 Try the steps once with the beta on a real Windows computer.
 
 ## 11. Built
+
+2026-12-29, branch `spec/0007-open-by-hand`.
+
+**Deviations**
+
+- On a Mac the last step is `Press Cmd+Shift+G, paste the path and press Enter twice.`, not the text of section 5: that is what `OPEN_PROJECT` in `slicer.py` does,
+  and the script was seen to work. Decided by the writer of the spec.
+- On Windows `explorer.exe` is started by its full path (`SystemRoot`), so that a program of that name in the current folder is not run. The command line
+  is the one of section 5.
+- `open -R` or `xdg-open` that ends with another code than 0 counts as failed.
+- On a Mac without PrusaSlicer the window says `PrusaSlicer 3.0 cannot be started from here.`, the text that was there.
+- The window also closes when another project is loaded, or when the file or printer window opens, so that it does not show an old path.
+- `open -a` that fails stays an error, as before: it is not the menu way.
+
+**Measured**, on a Mac:
+
+- The named mutation makes `test_by_hand_on_windows_and_linux` fail, for both systems.
+- The page in headless Chrome, with the system made up as Windows, Linux and a Mac without PrusaSlicer, at 1280 and 800 pixels wide: paint, the button,
+  Copy the path (pasted back: the full path), Show in folder (the command was recorded, not run), Escape, Close, and a clipboard that refuses.
+
+**Not tested**
+
+- A real Windows or Linux computer, a real PrusaSlicer window, and a real file manager.
+- Pasting by hand in the open window of macOS after Cmd+Shift+G. The script goes the same way, but fills the field without the clipboard.
