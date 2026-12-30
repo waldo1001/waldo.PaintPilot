@@ -1,8 +1,8 @@
 ---
 issue: 60
 title: Large surfaces in a plain filament, mixes only for details
-status: draft
-approved:
+status: approved
+approved: 2026-12-31, by waldo in the chat with Claude, who asked "Do you approve spec 0060 with these four choices?": "yes, approve 0060 and merge it when CI is green"
 depends: []
 ---
 
@@ -143,7 +143,7 @@ Run the first one three times and report how often the AI kept to the rule.
 
 By waldo, in the chat with Claude on 2026-12-30: large surfaces use the main colours, only details get mixed colours.
 
-Proposed by Claude, open until waldo says yes:
+Proposed by Claude, approved by waldo in the chat on 2026-12-31:
 
 1. **The limit is 150 mm2 per connected area.** It rests on one model, where 149.5 stayed and 189.8 had to change, so the margin is thin. A share of the model was not chosen: stripes are as visible on a small model.
 2. **A warning, not a refusal.** The user may want a mix on a large area.
@@ -154,7 +154,6 @@ Proposed by Claude, open until waldo says yes:
 
 ## 10. Left for the maintainer
 
-- Say yes or no to the four proposals in section 9.
 - Look at a real print with a mix on a detail and on a larger area, to see whether 150 mm2 is right (#11).
 
 ## 11. Built
