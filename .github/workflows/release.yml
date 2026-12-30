@@ -51,6 +51,8 @@ jobs:
         with: { name: package, path: got }
       - name: Install the built package apart and start it
         run: uv run --no-project --python 3.12 python tools/smoke.py got/dist
+      - name: The same on the newest stable Python, which a user without Python gets
+        run: uv run --no-project --python 3.12 python tools/smoke.py --newest got/dist
 
   publish:
     needs: try
