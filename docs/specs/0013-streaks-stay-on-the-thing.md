@@ -1,7 +1,7 @@
 ---
 issue: 13
 title: Streaks that leave other things of the same colour alone
-status: approved
+status: built
 approved: 2026-12-30, by waldo in the chat with Claude, who asked "Approve spec 0013?": "Approve"
 depends: []
 ---
@@ -110,3 +110,20 @@ Proposed by Claude, approved with the spec:
 Once it is built: ask for streaks on the coat again, on the figure where it went wrong.
 
 ## 11. Built
+
+As written, with these notes.
+
+- Section 4 was checked again on 30f39ca and holds. Where it says 0, the measurement gave 0.2 to 0.4%. The 12 largest parts hold all of the streaks, on the rope 99.7%.
+- Choices that section 5 did not spell out: a call that changes nothing gets no warning, so that the advised `undo` cannot take back something else; a part lies in a named thing
+  when more than half of its area is in it; the error for an unknown name shows it as `name_thing` keeps it; `mm2` counts what the streak colours changed, not `ground`, and a partly
+  painted triangle counts whole.
+- A call in which only `ground` paints gives no warning, also when the ground went over other things.
+- After `smooth_edges`, slivers of the colour on neighbours are still listed, with rows down to 0.0 mm2, as section 5 says.
+- On a made-up model of 2 million triangles, the first call without `things` and `parts` takes 49 s instead of 6 s, because the parts are looked for first (43 s, as when `show_parts`
+  is asked first). Later calls take 6 s. With `things` the first call took 43 s when the parts were not looked for yet. Peak memory was 1.6 GB on the first unnamed call and 2.2 GB on
+  the second, against 1.6 to 1.8 GB before; why the second is higher was not looked into.
+- The documentation of Claude Code gives an HTTP server, which is how the chat reaches the tools, 60 s by default to start responding to a request. A much larger model or a slower
+  computer may come near that. Not tried.
+- Seen in pictures from two sides of `housing` and `feathers`: with `things` the neighbours are clean; at the foot of the block the border is a small sawtooth along the triangles.
+- How often the AI names the thing, and whether it follows the warning, was not measured: it uses the account of the maintainer.
+- Not tested: a real chat, a large sculpted figure, the 60 s limit, and Windows and Linux by hand.
