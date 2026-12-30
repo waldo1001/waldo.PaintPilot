@@ -194,3 +194,20 @@ def test_an_unknown_thing(scene):
         s.streak([1], [0.3], [3], 1.5, 12, things=["tail", "coat"])
     assert str(unknown.value) == 'There is nothing called "coat". Known: band, tail. Use parts, or name it with name_thing first.'
     assert (s.paint.states == before).all()
+
+
+def test_no_warning_for_parts_that_get_no_streaks(scene):
+    s, _ = scene("feathers")
+    s.fill_all(4)
+    s.fill_parts({1: 3}, "medium")
+    labels = s._parts("medium")
+    view = s.look("front", 0, 90)
+    for part in range(2, int(labels.max()) + 1):  # strokes of another colour split triangles on all other parts
+        ids = np.flatnonzero(labels == part)
+        top = s.mesh.centers[ids[s.mesh.centers[ids, 2].argmax()]]
+        s.brush(view, [tuple(s.cameras[view].project(top[None])[0, :2])], 5, 1.0)
+    assert (s.paint.states[labels > 1] < 0).any()
+    for preview in (True, False):
+        out = s.streak([1], [0.3], [3], 1.5, 12, preview=preview)
+        assert out["changed_mm2"] > 0 and "warning" not in out and "reached" not in out
+    assert set(np.unique(labels[s.paint.states == 1])) == {1}

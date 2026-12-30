@@ -330,7 +330,11 @@ class PartTools:
             result["shares"] = {c: round(float(self.mesh.areas[found == i].sum()) / total, 3) for i, c in enumerate(colors)}
             # Nothing named: say what was reached. Not when nothing changed, or "undo" would take back something else.
             if not (parts or things) and ("operation" in result or "preview" in result):
-                result.update(self._reached(found >= 0))
+                # A split triangle of another colour is inside, but the fill leaves it alone: only what was changed counts.
+                streaked = np.zeros(len(inside), np.bool_)
+                for change in changes[: len(colors)]:
+                    streaked[change.triangles] = True
+                result.update(self._reached(streaked))
             return result
 
     def _reached(self, streaked: np.ndarray) -> dict:
