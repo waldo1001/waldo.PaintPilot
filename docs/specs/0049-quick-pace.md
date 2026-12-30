@@ -1,8 +1,8 @@
 ---
 issue: 49
 title: Choose how much care a message gets, with Quick for a first impression
-status: draft
-approved:
+status: approved
+approved: 2026-12-30, by waldo in the chat with Claude, who asked "Do you approve specs 0049 and 0050 as written": "approve both specs, and yes, use my account"
 depends: []
 ---
 
@@ -122,7 +122,7 @@ In `tests/test_memory.py`:
 
 In headless Chrome, 1280 and 800 pixels wide: the row with model, pace, Picture, Stop and Send stays readable, nothing is cut off; choose Quick, type slowly, reload, and it still says Quick.
 
-With the real Claude Code, **only after the maintainer said yes to using his account**: paint the made-up chest of the example completely, twice Quick and twice Normal, on Sonnet, each time from no paint.
+With the real Claude Code, on the maintainer's account (he said yes, see section 9; only the runs named here): paint the made-up chest of the example completely, twice Quick and twice Normal, on Sonnet, each time from no paint.
 Write time, steps, unpainted share and a picture from two opposite sides in `docs/TESTED.md`, also when it disappoints. Goal: Quick takes at most half the time of Normal and leaves at most 5% unpainted.
 Missing the goal does not stop the landing; it goes in section 11 and to the maintainer.
 
@@ -130,6 +130,7 @@ Missing the goal does not stop the landing; it goes in section 11 and to the mai
 
 - There are paces for a fast overview and for detailed work: waldo in the chat with Claude, 2026-12-30.
 - The pace is remembered per project: waldo, same chat: "keep the pace per project".
+- The runs of section 8 may use his account: waldo, same chat: "yes, use my account".
 
 Proposed by Claude, approved with the spec:
 
@@ -143,7 +144,6 @@ Proposed by Claude, approved with the spec:
 
 ## 10. Left for the maintainer
 
-- A yes or no to the runs on his account in section 8.
 - Try Quick on a real figure: is it good enough to judge the colours?
 
 ## 11. Built

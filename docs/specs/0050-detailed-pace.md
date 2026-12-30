@@ -1,8 +1,8 @@
 ---
 issue: 50
 title: Detailed work that goes on until the whole model was looked at up close
-status: draft
-approved:
+status: approved
+approved: 2026-12-30, by waldo in the chat with Claude, who asked "Do you approve specs 0049 and 0050 as written": "approve both specs, and yes, use my account"
 depends: [49]
 ---
 
@@ -172,13 +172,14 @@ In `tests/test_parts.py`:
 
 In headless Chrome, 1280 and 800 pixels wide, with a stand-in: the button is only under the last quick answer that painted; the lines under a detailed answer; *Stop* in round 2.
 
-With the real Claude Code, **only after the maintainer said yes to using his account**: the made-up chest, a quick draft and then *Finish in detail*, on Sonnet, twice. Write rounds, time, steps, `looked`, `bare` and pictures from
+With the real Claude Code, on the maintainer's account (he said yes, see section 9; only the runs named here): the made-up chest, a quick draft and then *Finish in detail*, on Sonnet, twice. Write rounds, time, steps, `looked`, `bare` and pictures from
 two opposite sides before and after in `docs/TESTED.md`. Right is: borders and backs are visibly better than in the draft, and no thing changed its colour.
 
 ## 9. Decisions
 
 - 4 extra rounds and 20 minutes: waldo in the chat with Claude, 2026-12-30: "limits are fine".
 - Detailed zooms, looks from all angles and loops more: waldo, same chat.
+- The runs of section 8 may use his account: waldo, same chat: "yes, use my account".
 
 Proposed by Claude, approved with the spec:
 
@@ -194,7 +195,6 @@ Spec 0032 (draft) puts a limit in dollars on a message. When that is approved, i
 
 ## 10. Left for the maintainer
 
-- A yes or no to the runs on his account in section 8.
 - One real figure, quick and then finished in detail: is the difference worth the time and usage?
 
 ## 11. Built
