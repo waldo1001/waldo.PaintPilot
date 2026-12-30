@@ -66,13 +66,20 @@ class Session(PartTools, Aftercare):
                 first += len(part.triangles)
             mesh = meshes.build(np.concatenate(vertices), np.concatenate(triangles), np.concatenate(mirrored))
             paint = PaintState(mesh)
-            for part, (start, count) in zip(project.parts, ranges):
-                if part.paint and max(part.paint) >= count:
-                    raise PaintError(f"The paint of {part.name} does not fit its mesh")
-                paint.load(part.paint, start)
+            try:  # the paint strings, colours and mixes of the file are only understood here
+                for part, (start, count) in zip(project.parts, ranges):
+                    if part.paint and max(part.paint) >= count:
+                        raise PaintError(f"The paint of {part.name} does not fit its mesh")
+                    paint.load(part.paint, start)
+                palette = Palette(project.colors, project.filaments, project.mixes)
+                mixing.look_up(palette.colors, palette.recipes())
+                palette.table()  # every colour and mix must have a colour to show
+            except PaintError:
+                raise
+            except project3.BROKEN as error:
+                raise project3.damaged(path, error) from error
             self.project, self.mesh, self.paint, self.ranges = project, mesh, paint, ranges
-            self.palette = Palette(project.colors, project.filaments, project.mixes)
-            mixing.look_up(self.palette.colors, self.palette.recipes())
+            self.palette = palette
             self.cameras: dict[str, views.Camera] = {}
             self.frames: OrderedDict[str, views.Frame] = OrderedDict()
             self.styles: dict[str, str] = {}

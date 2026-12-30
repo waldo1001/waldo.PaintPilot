@@ -27,6 +27,9 @@ FACETS = "Metadata/Slic3r_facets_annotation.json"
 PAINT_KEY = "mmSegmentationFacets"
 VERSION_KEY = "mmSegmentationFacetsVersion"
 MAX_PAINTING_VERSION = 2
+# What a file with unexpected content makes Python raise. Not OSError: a file that cannot be opened is not damaged.
+BROKEN = (ValueError, LookupError, TypeError, AttributeError, OverflowError, RecursionError, ET.ParseError,
+          zlib.error, zipfile.BadZipFile, EOFError)
 
 
 class ProjectError(ValueError):
@@ -64,11 +67,24 @@ def _path_attribute(element: ET.Element) -> str | None:
     return None
 
 
+def damaged(path: str, error: Exception) -> ProjectError:
+    return ProjectError(f"{path} is damaged and cannot be read ({type(error).__name__}). Is there a copy?")
+
+
+def _number(value) -> int:
+    """An id or a toolhead. Text would not be found or would fail much later, so it is refused while reading."""
+    if not isinstance(value, int):
+        raise TypeError(f"{value!r} is not a whole number")
+    return value
+
+
 def read(path: str) -> Project:
     try:
         return _read(path)
-    except (json.JSONDecodeError, UnicodeDecodeError, RecursionError, ET.ParseError, zlib.error, zipfile.BadZipFile, EOFError) as error:
-        raise ProjectError(f"{path} is damaged and cannot be read ({type(error).__name__}). Is there a copy?") from error
+    except ProjectError:  # says already what is wrong
+        raise
+    except BROKEN as error:
+        raise damaged(path, error) from error
 
 
 def _read(path: str) -> Project:
@@ -116,8 +132,11 @@ def _read(path: str) -> Project:
             else:
                 placed[object_id] = matrix(item.get("transform"))
 
+        if not isinstance(facets, list):
+            raise TypeError("the paint file is not a list")
         paint_by_id = {}
         for entry in facets:
+            _number(entry["id"])  # saving needs it, also for an entry without multimaterial paint
             if PAINT_KEY not in entry:
                 continue
             if entry.get(VERSION_KEY, 1) > MAX_PAINTING_VERSION:
@@ -126,10 +145,10 @@ def _read(path: str) -> Project:
 
         parts = []
         for description in project.get("objects", []):
-            object_id = description["id"]
+            object_id = _number(description["id"])
             if object_id not in placed:
                 continue
-            volumes = {v["id"]: v for v in description.get("volumes", [])}
+            volumes = {_number(v["id"]): v for v in description.get("volumes", [])}
             object_extruder = description.get("object_settings", {}).get("extruder", 0)
             for component in components(object_id):
                 volume_id = int(component.get("objectid"))
@@ -148,9 +167,9 @@ def _read(path: str) -> Project:
                 parts.append(
                     Part(volume_id, object_id, objects[volume_id].get("name", f"part {volume_id}"),
                          mesh.vertices, mesh.triangles, world, paint_by_id.get(volume_id, {}),
-                         own or object_extruder or 1)
+                         _number(own or object_extruder or 1))
                 )
-        if not parts:
+        if not any(len(p.triangles) for p in parts):
             raise ProjectError("The project has no model parts to paint")
 
         containers = project.get("config_containers", [])
@@ -166,6 +185,9 @@ def _read(path: str) -> Project:
             for i, c in enumerate(configuration.get("project_settings", {}).get("extruder_colour", []))
         ]
         preset = first.get("preset", {})
+        mixes = first.get("virtual_extruders", [])
+        for mix in mixes:
+            _number(mix["id"])
         return Project(
             path=path,
             application=application,
@@ -173,7 +195,7 @@ def _read(path: str) -> Project:
             colors=colors,
             filaments=[m.get("name", "") for m in preset.get("materials", [])],
             printer=preset.get("hw_config", {}).get("config_name", ""),
-            mixes=first.get("virtual_extruders", []),
+            mixes=mixes,
             warnings=warnings,
         )
 

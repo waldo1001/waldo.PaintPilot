@@ -4,6 +4,9 @@ For users. The newest version is on top; the release page shows the same text.
 
 ## Unreleased
 
+- A project file with unexpected content now says that it is damaged and asks whether there is a copy, instead of giving a server error
+  or a message from inside the program. The model you had open stays open.
+
 ## 0.2.0 (2026-12-30)
 
 - Try PaintPilot without a model of your own: *Try it with a treasure chest* on the start screen opens a chest with three sentences to
