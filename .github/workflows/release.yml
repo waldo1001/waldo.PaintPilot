@@ -1,6 +1,6 @@
 name: Release
 
-# A tag vX.Y.Z on main makes a GitHub release with the package. Only the maintainer can make such a tag.
+# A tag vX.Y.Z on main publishes the package on PyPI and then makes a GitHub release with it. Only the maintainer can make such a tag.
 on:
   push:
     tags: ["v*"]
@@ -54,8 +54,23 @@ jobs:
       - name: The same on the newest stable Python, which a user without Python gets
         run: uv run --no-project --python 3.12 python tools/smoke.py --newest got/dist
 
-  publish:
+  # PyPI trusts this workflow ("trusted publishing"), so there is no password. It comes before the GitHub release, whose page shows the command.
+  pypi:
     needs: try
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: package, path: got }
+      - run: mkdir pypi && cp got/dist/*.whl got/dist/*.tar.gz pypi/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with: { packages-dir: pypi/ }
+
+  publish:
+    needs: pypi
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

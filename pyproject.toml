@@ -2,7 +2,7 @@
 name = "paintpilot"
 version = "0.2.0"
 description = "Point and paint tools for PrusaSlicer 3.0 projects, driven by an AI over MCP or by hand"
-readme = "README.md"
+readme = "docs/PYPI.md"
 authors = [
     { name = "waldo" }
 ]
