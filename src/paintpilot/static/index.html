@@ -53,8 +53,13 @@
   #palette .line { display:flex; gap:6px; margin-bottom:4px; } #palette .line button { margin:0; flex:1; } #palette input[type=color] { flex:none; }
   input[type=color] { width:32px; height:30px; padding:2px; background:#2b3038; border:1px solid var(--line); border-radius:6px; cursor:pointer; }
   #recipes button { display:grid; grid-template-columns:18px 1fr auto; gap:8px; width:100%; text-align:left; margin-top:4px; align-items:center; }
-  #start { position:absolute; inset:0; display:grid; place-content:center; gap:10px; text-align:center; color:#374151; background:#eceef1; } #start button { color:#e8eaed; text-align:left; } #start button.main { text-align:center; padding:10px; }
-  #missing { max-width:460px; justify-self:center; text-align:left; overflow-wrap:anywhere; } #missing:empty { display:none; } #missing p { margin:0 0 6px; } #missing a { color:#1d4ed8; }
+  body.empty { grid-template-columns:1fr; } body.empty aside { display:none; }
+  #start { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; overflow:auto; padding:16px; text-align:center; color:#374151; background:#eceef1; } #start button { color:#e8eaed; text-align:left; } #start button.main { text-align:center; padding:10px; }
+  #welcome { margin:auto 0; display:grid; grid-template-columns:minmax(0,460px); gap:10px; } #welcome h1 { font-size:26px; } #welcome p { margin:0; font-size:14px; } #welcome h2 { color:#4b5563; margin:8px 0 0; }
+  #missing, #needList { text-align:left; overflow-wrap:anywhere; } #missing:empty { display:none; } #start a { color:#1d4ed8; }
+  #recent { display:grid; gap:6px; }
+  #foot { width:min(460px,100%); display:grid; gap:8px; justify-items:center; } #start #what { background:none; border:0; color:#4b5563; font-size:12px; text-decoration:underline; }
+  #message { z-index:4; }
   #log { flex:none; }
   button:disabled { opacity:.5; cursor:default; } #out button { flex:1; }
   #sinceRow { position:absolute; right:12px; top:10px; display:flex; gap:8px; align-items:center; background:#20242ae6; padding:6px 8px 6px 11px; border-radius:8px; } #sinceRow select { max-width:240px; }
@@ -77,15 +82,23 @@
   .line { display:flex; gap:8px; align-items:center; margin-top:6px; } .spool span:not(.chip) { flex:1; overflow-wrap:anywhere; } .spool select { max-width:96px; }
   input[type=text] { flex:1; min-width:0; background:#17191d; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font:inherit; }
   #print p { margin:8px 0; } #print .big { font-size:22px; margin-bottom:0; } table { width:100%; border-collapse:collapse; } th { text-align:left; font-weight:400; color:var(--soft); } td, th { padding:4px 0; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums; }
+  #needBox { width:min(420px,90%); background:#20242a; color:var(--text); border:0; padding:18px; border-radius:12px; box-shadow:0 8px 40px #0006; } #needBox[open] { display:grid; gap:10px; } #needBox::backdrop { background:#0007; }
+  #needBox p { margin:0; color:#aab2bd; overflow-wrap:anywhere; } #needBox p:empty { display:none; } #needBox a { color:#93c5fd; } #needAgain { background:var(--on); color:#1b1206; border-color:var(--on); font-weight:600; }
   .side { position:absolute; bottom:52px; margin:0 20px; padding:3px 10px; border-radius:6px; background:#20242ae6; font-weight:600; }
 </style>
+<body class="empty">
 <div id="stage"><div id="help"></div><div id="message" role="status"></div>
   <div id="sides" hidden><span class="side" id="sideBefore">Before</span><span class="side" id="sideAfter">After</span>
     <div id="cut" role="slider" tabindex="0" aria-label="Border between before and after" aria-valuemin="0" aria-valuemax="100"></div></div>
   <div id="choices" hidden></div>
   <div id="review" hidden><span id="reviewText"></span><button id="reviewFix" title="Give it the colour around it">Fix it</button><button id="reviewFine">It is fine</button><button id="reviewNext">Next</button><button id="reviewAll">Fix all</button><button id="reviewClose" aria-label="Stop looking">×</button></div>
   <div id="sinceRow" hidden>Before <select id="since" aria-label="Compare with the model before"></select></div>
-  <div id="start" hidden><h1>Open a model to paint</h1><button class="main" id="openFirst">Open an STL, OBJ or PrusaSlicer 3.0 project...</button><div id="missing"></div><div id="recent" style="display:grid;gap:6px"></div></div>
+  <div id="start" hidden>
+    <div id="welcome"><h1>PaintPilot</h1><p>Paint a 3D model for multicolour printing by saying what you want.</p>
+      <button class="main" id="openFirst">Open an STL, OBJ or PrusaSlicer 3.0 project...</button><div id="missing"></div>
+      <h2 id="recentTitle" hidden>Go on with</h2><div id="recent"></div></div>
+    <div id="foot"><button id="what" aria-expanded="false" aria-controls="needList">What does PaintPilot need?</button><div id="needList" hidden></div>
+      <template id="notFound"><b>not found</b></template><template id="stillMissing">Still not found.</template></div></div>
   <div id="printerBox" role="dialog" aria-labelledby="printerTitle" hidden><h1 id="printerTitle">Which printer is this for?</h1><p>For <b id="printerFile"></b>. You can change filaments later in PrusaSlicer.</p>
     <label>Printer <select id="printer"></select></label><label>Layers <select id="layer"></select></label><label>Filament <select id="spool"></select></label>
     <p>Only printers that can change filament are listed. For another nozzle or your own profile, make the project in PrusaSlicer and open that.</p>
@@ -140,6 +153,14 @@
     <section><h2>Real colours of the mixes</h2><p>The screen only predicts a mix. This makes a small print with one block per mix.</p><button id="colourTest">Make a colour test</button><div id="blocks"></div></section>
   </div>
 </aside>
+<dialog id="needBox" aria-labelledby="needTitle">
+  <h1 id="needTitle"><span data-need="prusaslicer">This model needs PrusaSlicer 3.0</span><span data-need="claude">The chat needs Claude Code</span></h1>
+  <p data-need="prusaslicer">PaintPilot uses it to turn <b id="needFile"></b> into a project that can hold paint. It is free. Your own PrusaSlicer 2 can stay.</p>
+  <p data-need="claude">It is the AI that paints, a program by Anthropic that runs on your computer with your own account. Your message is kept.</p>
+  <p id="needText"></p>
+  <p id="needNote" role="status"></p>
+  <div class="row"><button id="needAgain">Try again</button><button id="needCancel" data-need="prusaslicer">Cancel</button><button id="needHand" data-need="claude">Paint by hand</button></div>
+</dialog>
 <script type="importmap">{"imports":{"three":"/static/three/three.module.js"}}</script>
 <script type="module" src="/static/app.js"></script>
 </html>

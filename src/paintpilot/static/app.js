@@ -331,10 +331,12 @@ async function refresh() {
   if (state.same) return;
   if (state.chat !== canChat) { canChat = state.chat; $('tabs').querySelector('[data-page=chat]').hidden = !canChat; turnTo(canChat ? 'chat' : 'hand'); }
   $('start').hidden = Boolean(state.project);
+  document.body.classList.toggle('empty', !state.project);  // before the model is loaded: the stage has its size by then
   if (!state.project) {
     version = null;
-    if (!askedMissing) showMissing();
-    if (!$('recent').childElementCount) $('recent').replaceChildren(...(state.recent || []).map((path) => element('button', { title: path, onclick: () => openProject(path) }, nameOf(path))));
+    if (!askedFolder) showFolderTrouble();
+    if (!$('recent').childElementCount) $('recent').replaceChildren(...(state.recent || []).slice(0, 4).map((path) => element('button', { title: path, onclick: () => openProject(path) }, nameOf(path))));
+    $('recentTitle').hidden = !$('recent').childElementCount;
     return;
   }
   palette = state.palette;
@@ -352,15 +354,67 @@ async function refresh() {
   version = state.version;
 }
 
-// What is not installed, said on the start screen. Asked once; it can take a moment.
-let askedMissing = false;
-async function showMissing() {
-  askedMissing = true;
+// ------------------------------------------------------------ what is needed
+
+const linked = (text) => text.split(/(https:\/\/\S*[^\s.,])/).map((part, i) => i % 2 ? element('a', { href: part, target: '_blank', rel: 'noopener' }, part) : part);
+async function check() {
   try {
-    const { missing } = await (await fetch('/api/check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).json();
-    const linked = (text) => text.split(/(https:\/\/\S*[^\s.,])/).map((part, i) => i % 2 ? element('a', { href: part, target: '_blank', rel: 'noopener' }, part) : part);
-    $('missing').replaceChildren(...missing.map((text) => element('p', {}, ...linked(text))));
-  } catch (e) { /* only a hint */ }
+    return (await (await fetch('/api/check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).json()).rows || [];
+  } catch (e) { return []; }  // only a hint
+}
+
+// Nothing gets kept when the data folder cannot be written, so that is said at once. Asked once; it can take a moment.
+let askedFolder = false;
+async function showFolderTrouble() {
+  askedFolder = true;
+  $('missing').replaceChildren(...(await check()).filter((r) => r.what === 'folder' && !r.ok).map((r) => element('p', {}, r.text)));
+}
+
+const PROGRAMS = { prusaslicer: 'PrusaSlicer 3.0', claude: 'Claude Code' };
+$('what').onclick = async () => {
+  const open = $('needList').hidden;
+  $('needList').hidden = !open;
+  $('what').setAttribute('aria-expanded', open);
+  if (!open) return;
+  const rows = (await check()).filter((r) => r.what in PROGRAMS);
+  $('needList').replaceChildren(...rows.map((r) => element('p', {}, r.ok ? element('b', { title: 'found' }, '\u2713') : $('notFound').content.cloneNode(true), ` ${PROGRAMS[r.what]}: `, ...linked(r.text))));
+  $('needList').scrollIntoView({ block: 'nearest' });
+};
+
+// A window for a program that is missing, at the moment it is needed. A <dialog> keeps the page behind it out of reach.
+let need = null, trying = false;
+function showNeed(what, text, retry, file = '') {
+  const box = $('needBox');
+  need = { retry, from: box.open ? need.from : document.activeElement };
+  box.querySelectorAll('[data-need]').forEach((e) => { e.hidden = e.dataset.need !== what; });
+  $('needFile').textContent = file;
+  $('needText').replaceChildren(...linked(text));
+  $('needNote').textContent = trying && box.open ? $('stillMissing').content.textContent : '';
+  if (box.open) return;
+  box.showModal();
+  $('needAgain').focus();
+}
+function closeNeed() {
+  if (!$('needBox').open) return;
+  const from = need.from;
+  $('needBox').close();
+  from?.focus();
+}
+$('needAgain').onclick = async () => {
+  if (trying) return;
+  trying = true;
+  $('needNote').textContent = '';
+  try { await need.retry(); } finally { trying = false; }
+};
+$('needCancel').onclick = closeNeed;
+$('needHand').onclick = () => { closeNeed(); turnTo('hand'); $('tabs').querySelector('[data-page=hand]').focus(); };
+$('needBox').oncancel = (e) => { e.preventDefault(); closeNeed(); };  // Escape
+
+// Claude Code that is not signed in is only noticed after a message: ask when an answer to one from this page failed.
+let awaiting = null;  // { id of the answer, the message that was sent }
+async function askClaude(sent) {
+  const row = (await check()).find((r) => r.what === 'claude');
+  if (row && !row.ok) showNeed('claude', row.text, () => chat(sent));
 }
 
 async function poll() {
@@ -377,8 +431,8 @@ async function operate(op, extra = {}) {
   try {
     const answer = await fetch('/api/op', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op, ...extra }) });
     const result = await answer.json();
-    say(result.error || (['match_color', 'library', 'thin_details'].includes(op) ? '' : result.note) || (result.saved ? `Saved ${result.saved}. Open it again in PrusaSlicer to see it there.` : ''));
-    return result.error ? null : result;
+    say(result.needs ? '' : result.error || (['match_color', 'library', 'thin_details'].includes(op) ? '' : result.note) || (result.saved ? `Saved ${result.saved}. Open it again in PrusaSlicer to see it there.` : ''));
+    return result.error && !result.needs ? null : result;
   } catch (e) { say('No connection with PaintPilot'); } finally { busy = false; }
 }
 
@@ -477,10 +531,14 @@ function turnTo(name) {
 }
 $('tabs').onclick = (e) => { if (e.target.dataset.page) turnTo(e.target.dataset.page); };
 
-async function chat(body) {
+// `done` clears what was sent, also when it only goes through at a later Try again.
+async function chat(body, done) {
   try {
     const result = await (await fetch('/api/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
+    if (result.needs) { say(''); showNeed(result.needs, result.error, () => chat(body, done)); return false; }
+    closeNeed();
     say(result.error || '');
+    if (result.sent) { awaiting = { id: result.sent + 1, body }; done?.(); }
     await refreshChat();
     return !result.error;
   } catch (e) { say('No connection with PaintPilot'); return false; }
@@ -493,6 +551,11 @@ async function refreshChat() {
   const state = await (await fetch('/api/chat')).json();
   if (state.version === chatVersion) return;
   chatVersion = state.version;
+  const answer = awaiting && state.messages.find((m) => m.id === awaiting.id);
+  if (answer && answer.state !== 'working') {
+    if (answer.state === 'failed') askClaude(awaiting.body);
+    awaiting = null;
+  }
   const told = (ms) => ms.map((m) => `${m.id}${m.back}`).join();
   if (told(talked) !== told(state.messages)) { talked = state.messages; if (comparing) { showMoments(); loadOld(lastLog); } }
   const list = $('talk'), low = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
@@ -555,10 +618,8 @@ $('attach').onclick = () => $('files').click();
 $('files').onchange = () => { addPictures([...$('files').files]); $('files').value = ''; };
 
 async function send() {
-  const text = $('text').value;
-  if (await chat({ do: 'send', text, pictures, model: $('model').value, camera: cameraData(), spots: spots.map(({ pin, ...s }) => s) })) {
-    $('text').value = ''; spots = []; pictures = []; showSpots(); $('talk').scrollTop = $('talk').scrollHeight;
-  }
+  const body = { do: 'send', text: $('text').value, pictures: [...pictures], model: $('model').value, camera: cameraData(), spots: spots.map(({ pin, ...s }) => s) };
+  await chat(body, () => { $('text').value = ''; spots = []; pictures = []; showSpots(); $('talk').scrollTop = $('talk').scrollHeight; });
 }
 $('send').onclick = send;
 $('stop').onclick = () => chat({ do: 'stop' });
@@ -571,6 +632,9 @@ async function openProject(path, setup) {
   const asked = operate('open', { path, leave: sure, setup });
   say(setup ? 'Making a project for this model...' : 'Opening...');
   const done = await asked;
+  if (done?.needs) return showNeed(done.needs, done.error, () => openProject(path, setup), nameOf(path));
+  if (done === undefined) return;  // another operation was busy, or no connection: the window stays
+  closeNeed();
   if (done && done.choose_printer) { say(''); return askPrinter(done.choose_printer, done); }
   if (done) { sure = false; say(done.made ? `The paint goes into ${nameOf(done.path)}, beside your model file. The model file itself does not change.` : ''); }
 }

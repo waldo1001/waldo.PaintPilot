@@ -2,6 +2,7 @@
 
 import os
 import plistlib
+import re
 import subprocess
 import sys
 import time
@@ -170,10 +171,37 @@ def test_the_page_gets_only_what_is_missing(pc, monkeypatch):
     session = Session()
     session.open(write_project3(pc / "a.3mf", [cube(cells=2)]))
     with TestClient(web.build(session), base_url="http://127.0.0.1:8737") as client:
-        missing = client.post("/api/check", json={}).json()
-        assert missing == {"missing": [f"{slicer.missing()} It is needed for STL and OBJ files, exact mix colours and the print check."]}
+        missing = client.post("/api/check", json={}).json()["missing"]
+        assert missing == [f"{slicer.missing()} It is needed for STL and OBJ files, exact mix colours and the print check."]
         assert client.get("/api/check").status_code == 405
         assert client.post("/api/check", json={}, headers={"origin": "http://example.com"}).status_code == 403
+
+
+def test_check_has_rows(pc, monkeypatch):
+    monkeypatch.setenv("PAINTPILOT_SLICER", str(pc / "nowhere"))
+    session = Session()
+    talk = chat.Chat(session, chat.Claude(str(pc / "elsewhere" / "claude")))
+    with TestClient(web.build(session, talk), base_url="http://127.0.0.1:8737") as client:
+        told = client.post("/api/check", json={}).json()
+    assert [(r["what"], r["ok"]) for r in told["rows"]] == [("prusaslicer", False), ("claude", False), ("folder", True)]
+    assert all(set(r) == {"what", "ok", "text"} and r["text"] for r in told["rows"])
+    assert told["missing"] == [r["text"] for r in told["rows"] if not r["ok"]]
+
+
+def test_no_claude_without_a_chat(pc):
+    with TestClient(web.build(Session()), base_url="http://127.0.0.1:8737") as client:
+        told = client.post("/api/check", json={}).json()
+    assert [r["what"] for r in told["rows"]] == ["prusaslicer", "folder"]
+
+
+def test_the_start_text():
+    page = (web.STATIC / "index.html").read_text(encoding="utf-8")
+    for text in ("<h1>PaintPilot</h1>", "Paint a 3D model for multicolour printing by saying what you want.", "Go on with", "What does PaintPilot need?",
+                 "not found", "This model needs PrusaSlicer 3.0", "The chat needs Claude Code", "Still not found.",
+                 ">Try again<", ">Cancel<", ">Paint by hand<",
+                 "It is the AI that paints, a program by Anthropic that runs on your computer with your own account. Your message is kept."):
+        assert text in page, text
+    assert re.search(r"PaintPilot uses it to turn <b id=\"needFile\"></b> into a project that can hold paint\. It is free\. Your own PrusaSlicer 2 can stay\.", page)
 
 
 def test_a_half_copied_newer_one_does_not_hide_the_working_one(pc, monkeypatch):

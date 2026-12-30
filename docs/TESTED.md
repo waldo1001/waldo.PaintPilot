@@ -14,6 +14,7 @@ Tested with **PrusaSlicer 3.0.0-beta1**. Times are from a Mac with Apple silicon
 | A new user on a Mac: install from GitHub, open an STL, one sentence in the chat, save, slice | Works. The sentence took 32 s on a small made-up chest |
 | The recording of the demo page: three sentences on the made-up chest, model Sonnet | 19, 9 and 9 s, on the first run. Every plank, the lid, straps, rivets, lock and knob has one colour all round |
 | The demo page, in headless Chrome on a Mac, 1280 and 390 pixels wide, also with touch | 3.3 s from the first click to paint and answer; no sideways scrolling; no request to another address. About 0.5 MB zipped. Served from a folder on the Mac: the published copy on GitHub Pages was not part of this test, and neither was a real phone |
+| The start screen and the windows for a missing program, in headless Chrome on a Mac, 1280 and 800 pixels wide | Work, also with the keyboard. PrusaSlicer was hidden and then put back, Claude Code was a stand-in: what the real one answers when it is not signed in was not tried. Not tried in Safari or Firefox |
 | Windows | The automatic tests, also with the real PrusaSlicer 3.0.0-beta1: make a project, paint, mix, save and slice. Claude Code only as a stand-in. Nobody has used it there yet |
 | An Intel Mac | Cannot install it: numba 0.68 has no version for it |
 | Linux | The automatic tests, without PrusaSlicer: there it is a Flatpak only, which does not work with PaintPilot yet. Nobody has used it there yet |

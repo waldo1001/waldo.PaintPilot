@@ -356,8 +356,10 @@ def test_the_print_check_uses_unsaved_paint(app, monkeypatch):
 
 
 def test_an_stl_gets_a_project_beside_it_once(app, tmp_path, monkeypatch, some_printers):
-    from paintpilot import slicer
+    from paintpilot import mixing, slicer
 
+    monkeypatch.setattr(slicer, "available", lambda: True)  # as some_printers: PrusaSlicer is there,
+    monkeypatch.setattr(mixing, "look_up", lambda *a: False)  # and is not asked about mixes
     model, made = tmp_path / "Skull.STL", []
     model.write_bytes(b"solid")
 
