@@ -1,7 +1,7 @@
 ---
 issue: 38
 title: A start screen with only what you need at that moment
-status: approved
+status: built
 approved: 2026-12-29, by waldo in the chat with Claude: "yes, approve all three, update #31 and merge"
 depends: []
 ---
@@ -121,3 +121,16 @@ Proposed by Claude, approved by waldo in the chat on 2026-12-29:
 None.
 
 ## 11. Built
+
+As written, with these notes.
+
+- The window that opens by itself has the focus on its title, not on `Try again`.
+- Closing the window makes a running `Try again` stale. A message that Claude Code already accepted still goes through; only what was sent is cleared.
+- Files dropped or pasted while the window is open are ignored.
+- Another model, also from another tab: the Claude window closes and the message is not sent to it.
+- Signed out: `Try again` closes the window, sends again and reopens it, without `Still not found.`; each try adds a failed pair to the chat.
+- `/api/check` asks the Claude Code of the chat (`chat.agent`). After `Paint by hand` the keyboard goes to the `By hand` tab.
+- Rare: when two needs overlap, the second window does not open; the next message or file brings it.
+- Open for the maintainer, not blocking: the list says `not found` beside "Claude Code is not signed in". Keep it, or change this spec to `not signed in`.
+- Left over from before: an STL dropped on the start screen says "Use Open...", a button that is hidden there now; a dropped picture is lost there.
+- Not tested: the real Claude Code, Safari, Firefox, Windows and Linux in a browser, a screen reader, a real drag from Finder, the viewer of the MCP server.
