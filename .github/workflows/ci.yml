@@ -49,10 +49,25 @@ jobs:
       - run: uv run pytest -q -m "not slicer" --durations=10
       - run: uv run python tools/smoke.py
 
+  # A user without Python gets the newest one from uv, so the package is also installed and started on that.
+  newest-python:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Build the package, install it on the newest stable Python and start it
+        run: uv run --no-project --python 3.12 python tools/smoke.py --newest
+
   # The one check that the rules of the main branch ask for.
   ci:
     if: always()
-    needs: [rules, test]
+    needs: [rules, test, newest-python]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

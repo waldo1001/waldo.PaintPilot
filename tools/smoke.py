@@ -2,6 +2,7 @@
 
     smoke.py            builds the package first
     smoke.py FOLDER     uses the .whl in that folder
+    smoke.py --newest   runs the app on the newest stable Python that uv installs by itself, not on 3.12
 """
 
 import json
@@ -22,17 +23,45 @@ def ask(address: str) -> bytes:
         return answer.read()
 
 
+def venv(room: Path, newest: bool) -> Path:
+    """A venv for the app, and the path of its Python."""
+    python = room / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    if not newest:
+        subprocess.run(["uv", "venv", "-q", "--python", "3.12", str(room)], check=True)
+        return python
+    # A user without Python has none for uv to reuse. An empty install folder and only uv's own Pythons give the same: uv downloads the newest.
+    env = {**os.environ, "UV_PYTHON_INSTALL_DIR": str(room.parent / "pythons")}
+    subprocess.run(["uv", "venv", "-q", "--no-project", "--managed-python", "--python", ">=3.12", str(room)], env=env, check=True)
+    return python
+
+
+def newest_stable() -> str:
+    """The newest stable CPython in the list of this uv."""
+    command = ["uv", "python", "list", "--only-downloads", "--output-format", "json"]
+    found = json.loads(subprocess.run(command, check=True, capture_output=True, encoding="utf-8").stdout)
+    stable = [p["version"] for p in found if p["implementation"] == "cpython" and p["variant"] == "default" and p["version"].replace(".", "").isdigit()]
+    return max(stable, key=lambda v: tuple(map(int, v.split("."))))
+
+
 def main() -> int:
+    arguments = sys.argv[1:]
+    newest = "--newest" in arguments
+    if newest:
+        arguments.remove("--newest")
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
-        if len(sys.argv) > 1:
-            place = Path(sys.argv[1])
+        if arguments:
+            place = Path(arguments[0])
         else:
             place = Path(folder) / "dist"
             subprocess.run(["uv", "build", "--wheel", "-q", "-o", str(place)], cwd=ROOT, check=True)
         wheel = next(place.resolve().glob("*.whl"))
         room = Path(folder) / "venv"
-        subprocess.run(["uv", "venv", "-q", "--python", "3.12", str(room)], check=True)
-        python = room / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        python = venv(room, newest)
+        version = subprocess.run([str(python), "-c", "import platform; print(platform.python_version())"], check=True, capture_output=True, encoding="utf-8").stdout.strip()
+        print(f"smoke: the app runs on Python {version}", flush=True)
+        if newest and version != newest_stable():
+            print(f"smoke: that is not the newest stable Python, {newest_stable()}")
+            return 1
         subprocess.run(["uv", "pip", "install", "-q", "--python", str(python), str(wheel)], check=True)
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
@@ -58,7 +87,7 @@ def main() -> int:
             finally:
                 app.terminate()
                 app.wait(20)
-    print(f"smoke: ok ({wheel.name})")
+    print(f"smoke: ok ({wheel.name}, Python {version})")
     return 0
 
 
