@@ -44,6 +44,10 @@ uvx --from https://github.com/waldo1001/waldo.PaintPilot/releases/download/v0.2.
 
 Your browser opens with PaintPilot. Press *Try it with a treasure chest* first. The first start downloads about 100 MB of Python and libraries, which take about 600 MB on disk. Stop it with Ctrl+C.
 
+For the newest code instead of the release, put `git+https://github.com/waldo1001/waldo.PaintPilot` in the place of the address (this needs git).
+
+**To change PaintPilot itself:** clone this repository, `uv sync`, and `uv run paintpilot app`.
+
 ### PrusaSlicer 3.0 on Linux
 
 ```
@@ -53,10 +57,6 @@ flatpak install --user flathub-beta com.prusa3d.PrusaSlicer//beta
 ```
 
 It takes about 1.5 GB. PaintPilot finds it by itself; a PrusaSlicer 2 that you have can stay.
-
-For the newest code instead of the release, put `git+https://github.com/waldo1001/waldo.PaintPilot` in the place of the address (this needs git).
-
-**To change PaintPilot itself:** clone this repository, `uv sync`, and `uv run paintpilot app`.
 
 ## Use the paint tools from another AI program
 
