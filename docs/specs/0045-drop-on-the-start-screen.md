@@ -1,7 +1,7 @@
 ---
 issue: 45
 title: A file dropped on the start screen gets an answer that helps
-status: approved
+status: built
 approved: 2026-12-30, by waldo in the chat with Claude, who asked "Approve spec 0045?": "Approve"
 depends: []
 ---
@@ -112,3 +112,12 @@ Proposed by Claude while writing:
 None.
 
 ## 11. Built
+
+As written, with these notes.
+
+- Section 4 was checked again on 0f30a1a and holds. New since #62: `#needBox` is also the Claude Code window and can be open on the start screen; section 5 covers it.
+- Known, and left for a follow-up because section 2 leaves the place of `#message` out: the sentence about the model covers the link *What does PaintPilot need?* completely at 800 pixels
+  wide and for more than half at 1280. It does not go away by itself; *Open your own model...* clears it. The main buttons stay free and the keyboard still reaches the link.
+- Checked in headless Chrome 159 at 1280 and 800 pixels: files really dropped by the browser's own drag input, every paste an event made by a script.
+- Not tested: a real drag from Finder, Explorer or a Linux file manager, a real paste of a file or of a path, a drop while something loads, dragging away again with a real pointer,
+  Safari, Firefox and Windows.
