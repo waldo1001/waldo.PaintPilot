@@ -25,7 +25,11 @@ Only on a clear yes of the maintainer for this version. A release cannot be take
    installs it on macOS, Windows and Linux, and publishes only when it starts there: first on PyPI, then on GitHub.
 7. Check as a user would, with an empty cache folder: `UV_CACHE_DIR=<new folder> uvx paintpilot@X.Y.Z --help`.
 
-When the job `build` or `try` failed, nothing was published: repair it with a pull request, and use the next number. When `pypi` or `publish`
-failed, look first at `https://pypi.org/project/paintpilot/X.Y.Z/`. No such page: nothing was published. The page is there and the GitHub release
-is not: *Re-run failed jobs* finishes the release when `publish` failed for a reason that passes by itself; otherwise repair and use the next
-number. Never move or reuse a tag. A number that reached PyPI is used up, also when the release was wrong.
+When the job `build` or `try` failed, nothing was published: repair it with a pull request, and use the next number.
+
+When `pypi` or `publish` failed, look first at `https://pypi.org/pypi/paintpilot/X.Y.Z/json`. 404 means that nothing of this number is on PyPI;
+otherwise `urls` lists which of the two files are there. Whatever it shows: when the cause is outside the package (a setting on PyPI such as the
+publisher, a network fault), solve that and then *Re-run failed jobs*. It uses the same built files, finishes a half upload and also runs
+`publish`. Never *Re-run all jobs*: that builds again. Only a fault in the package or the workflow needs a pull request and the next number.
+
+A number that reached PyPI is used up, also when the release was wrong: new files never get it. Never move or reuse a tag.
