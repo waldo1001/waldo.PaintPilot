@@ -1,7 +1,7 @@
 ---
 issue: 52
 title: Open an STL or OBJ from the command line
-status: approved
+status: built
 approved: 2026-12-30, by waldo in the chat with Claude, who asked "Approve spec 0052?": "Approve and hand over"
 depends: []
 ---
@@ -128,3 +128,11 @@ Proposed by Claude while writing:
 None.
 
 ## 11. Built
+
+As written, with these notes.
+
+- The line on stderr and exit code 1 are a small function `_stop` in `cli.py`.
+- Section 4 was checked again after the fix for damaged project files (#48) and still holds.
+- Seen in a browser on a Mac with a small cube of its own: the printer window, *Cancel* and a reload, *Start painting*, and the PrusaSlicer window through `paintpilot web`.
+  The sentence for a folder was seen in the terminal.
+- Not tested: Windows and Linux by hand, an OBJ, a real model of a user, *Try again* in the PrusaSlicer window, and the real Claude Code.
