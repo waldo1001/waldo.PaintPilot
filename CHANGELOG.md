@@ -6,6 +6,8 @@ For users. The newest version is on top; the release page shows the same text.
 
 - A project file with unexpected content now says that it is damaged and asks whether there is a copy, instead of giving a server error
   or a message from inside the program. The model you had open stays open.
+- You can give an STL or OBJ on the command line: "paintpilot app model.stl". A file that cannot be opened gives one sentence instead of a
+  Python traceback.
 
 ## 0.2.0 (2026-12-30)
 
