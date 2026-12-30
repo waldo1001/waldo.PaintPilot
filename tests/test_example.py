@@ -110,10 +110,13 @@ def test_the_recording_fits(tmp_path, monkeypatch):
 
 
 def test_every_step_paints_something():
-    before = (np.zeros(len(example.mesh()[1]), np.int16), {}, None)
+    """What is seen on the model, so a step that only loads other filaments counts too."""
+    before = ([None] * len(example.mesh()[1]), {})
     for step, states in steps_of(example.recording()):
-        now = (states, step["trees"], step["palette"])
-        assert (now[0] != before[0]).any() or now[1] != before[1]
+        seen = {int(i): colour for i, colour in step["palette"].items()}
+        trees = {i: [seen.get(t, t) if t < codec.SPLIT else t for t in tokens] for i, tokens in step["trees"].items()}
+        now = ([seen.get(s) for s in states.tolist()], trees)
+        assert now != before, step["say"]
         before = now
 
 

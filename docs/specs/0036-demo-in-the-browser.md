@@ -142,7 +142,7 @@ Proposed by Claude, approved by waldo in the chat on 2026-12-29:
 ## 10. Left for the maintainer
 
 - Switch on GitHub Pages: *Settings*, *Pages*, *Source*: *GitHub Actions*.
-- Run the recording, or agree that it runs on his Claude account.
+- Run the recording, or agree that it runs on his Claude account. Agreed by waldo on 2026-12-30 in the chat with Claude; recorded that day.
 - Send the link to one maker without explanation, and ask what he thinks it does.
 
 ## 11. Built
