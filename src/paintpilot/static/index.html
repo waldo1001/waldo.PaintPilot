@@ -87,6 +87,7 @@
   #print p { margin:8px 0; } #print .big { font-size:22px; margin-bottom:0; } table { width:100%; border-collapse:collapse; } th { text-align:left; font-weight:400; color:var(--soft); } td, th { padding:4px 0; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums; }
   #needBox { width:min(420px,90%); background:#20242a; color:var(--text); border:0; padding:18px; border-radius:12px; box-shadow:0 8px 40px #0006; } #needBox[open] { display:grid; gap:10px; } #needBox::backdrop { background:#0007; } #needTitle:focus { outline:none; }
   #needBox p { margin:0; color:#aab2bd; overflow-wrap:anywhere; } #needBox p:empty { display:none; } #needBox a { color:#93c5fd; } #needAgain { background:var(--on); color:#1b1206; border-color:var(--on); font-weight:600; }
+  #setup { margin:0; padding-left:20px; display:grid; gap:8px; } #setup .how { display:grid; gap:8px; margin-top:6px; } #setup .line { margin:0; } #setup .done { color:#4ade80; }
   .side { position:absolute; bottom:52px; margin:0 20px; padding:3px 10px; border-radius:6px; background:#20242ae6; font-weight:600; }
 </style>
 <body class="empty">
@@ -102,7 +103,8 @@
       <button id="openFirst">Open your own model...<small>STL, OBJ or a PrusaSlicer 3.0 project</small></button><div id="missing"></div>
       <h2 id="recentTitle" hidden>Go on with</h2><div id="recent"></div></div>
     <div id="foot"><button id="what" aria-expanded="false" aria-controls="needList">What does PaintPilot need?</button><div id="needList" hidden></div>
-      <template id="notFound"><b>not found</b></template><template id="stillMissing">Still not found.</template></div></div>
+      <template id="notFound"><b>not found</b></template><template id="stillMissing">Still not found.</template>
+      <template id="signedOut"><b>not signed in</b></template><template id="setUp"><button>Set up the chat</button></template></div></div>
   <div id="printerBox" role="dialog" aria-labelledby="printerTitle" hidden><h1 id="printerTitle">Which printer is this for?</h1><p>For <b id="printerFile"></b>. You can change filaments later in PrusaSlicer.</p>
     <label>Printer <select id="printer"></select></label><label>Layers <select id="layer"></select></label><label>Filament <select id="spool"></select></label>
     <p>Only printers that can change filament are listed. For another nozzle or your own profile, make the project in PrusaSlicer and open that.</p>
@@ -161,8 +163,22 @@
 <dialog id="needBox" aria-labelledby="needTitle">
   <h1 id="needTitle" tabindex="-1"><span data-need="prusaslicer">This model needs PrusaSlicer 3.0</span><span data-need="claude">The chat needs Claude Code</span></h1>
   <p data-need="prusaslicer">PaintPilot uses it to turn <b id="needFile"></b> into a project that can hold paint. It is free. Your own PrusaSlicer 2 can stay.</p>
-  <p data-need="claude">It is the AI that paints, a program by Anthropic that runs on your computer with your own account. Your message is kept.</p>
+  <p data-need="claude">It is the AI that paints, a program by Anthropic that runs on your computer with your own account there. Anthropic charges you for its use; PaintPilot gets none of that money and never sees your password.<span id="needKept"> Your message is kept.</span></p>
   <p id="needText"></p>
+  <ol id="setup" data-need="claude">
+    <li><span class="step">Install Claude Code</span> <b class="done" title="done" hidden>✓</b>
+      <div class="how" hidden>
+        <div class="line"><input type="text" id="setupCommand" aria-label="Command that installs Claude Code" readonly spellcheck="false"><button id="setupCopy">Copy</button></div>
+        <p data-system="mac linux">Open Terminal, paste this and press Enter.</p><p data-system="windows">Open PowerShell, paste this and press Enter.</p>
+        <p><a href="https://code.claude.com/docs/en/setup" target="_blank" rel="noopener">What does this do?</a></p></div></li>
+    <li><span class="step">Sign in</span> <b class="done" title="done" hidden>✓</b>
+      <div class="how" hidden>
+        <p id="setupUnknown">PaintPilot cannot see whether you are signed in. If you are, press Start.</p>
+        <div class="row"><button id="setupSignIn">Open the sign-in</button></div>
+        <p>A terminal window opens. Follow the steps there, and come back here.</p></div></li>
+    <li><span class="step">Ready</span> <b class="done" title="done" hidden>✓</b>
+      <div class="how" hidden><p>You can chat now.</p></div></li>
+  </ol>
   <p id="needNote" role="status"></p>
   <div class="row"><button id="needAgain">Try again</button><button id="needCancel" data-need="prusaslicer">Cancel</button><button id="needHand" data-need="claude">Paint by hand</button></div>
 </dialog>

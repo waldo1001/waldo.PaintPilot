@@ -19,7 +19,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import check, example, folders, library, packing, printers, slicer, strip, views_of_spots
+from . import check, claude_setup, example, folders, library, packing, printers, slicer, strip, views_of_spots
 from .errors import Needs
 from .session import PaintError, Session
 from .view import Camera
@@ -399,6 +399,26 @@ def build(session: Session, chat=None, keeper=None, asked: str | None = None) ->
     async def post_check(_):
         return await answer(checked)
 
+    def setup_state() -> dict:
+        system = {"darwin": "mac", "win32": "windows"}.get(sys.platform, "linux")
+        return {"state": check.claude_state(chat.agent), "command": claude_setup.install_command(), "system": system}
+
+    def set_up(body) -> dict:
+        if body != {"do": "sign in"}:  # nothing from the page gets into what is started
+            raise PaintError("unknown request")
+        claude_setup.sign_in(chat.agent)
+        return {}
+
+    async def get_setup(_):
+        return await answer(setup_state)
+
+    async def post_setup(request: Request):
+        try:
+            body = await request.json()
+        except ValueError as error:
+            return refused(error)
+        return await answer(set_up, body)
+
     opening = threading.Lock()
 
     def in_slicer() -> dict:
@@ -454,7 +474,8 @@ def build(session: Session, chat=None, keeper=None, asked: str | None = None) ->
         # The agent paints in this very process, over MCP on the same local address.
         tools = mcp_server.build(session).streamable_http_app(stateless_http=True, json_response=True)
         lifespan = lambda _: tools.router.lifespan_context(tools)  # noqa: E731
-        talking = [Route("/api/chat", get_chat), Route("/api/chat", post_chat, methods=["POST"]), *tools.routes]
+        talking = [Route("/api/chat", get_chat), Route("/api/chat", post_chat, methods=["POST"]),
+                   Route("/api/setup", get_setup), Route("/api/setup", post_setup, methods=["POST"]), *tools.routes]
 
     app = Starlette(
         lifespan=lifespan,

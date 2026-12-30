@@ -27,6 +27,21 @@ def _row(what: str, ok: bool, text: str) -> dict:
     return {"what": what, "ok": ok, "text": text}
 
 
+def claude_state(claude: Claude | None = None) -> str:
+    """"missing", "signed out", "ready", or "unknown" when the status cannot be read."""
+    claude = claude or Claude()
+    program = claude.find()
+    if not program:
+        return "missing"
+    # What it answers holds the e-mail address of the account: only loggedIn is read, nothing is passed on.
+    try:
+        told = json.loads(_auth_status(program))
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return "unknown"
+    signed_in = told.get("loggedIn") if isinstance(told, dict) else None
+    return "ready" if signed_in is True else "signed out" if signed_in is False else "unknown"
+
+
 def _slicer() -> dict:
     if slicer.available():
         return _row("PrusaSlicer 3.0", True, slicer.find())
@@ -34,18 +49,15 @@ def _slicer() -> dict:
 
 
 def _claude(claude: Claude) -> dict:
-    program = claude.find()
-    if not program:
-        return _row("Claude Code", False, "Claude Code was not found. It is needed for the chat. Install it from "
-                    'https://code.claude.com/docs/en/setup and start "claude" once to sign in.')
-    # What it answers holds the e-mail address of the account: only loggedIn is read, nothing is passed on.
-    try:
-        told = json.loads(_auth_status(program))
-    except (OSError, subprocess.SubprocessError, ValueError):
-        told = None
-    if isinstance(told, dict) and told.get("loggedIn") is False:
-        return _row("Claude Code", False, 'Claude Code is not signed in. Start "claude" in a terminal once and follow the steps.')
-    return _row("Claude Code", True, "found, signed in" if isinstance(told, dict) and told.get("loggedIn") is True else "found")
+    state = claude_state(claude)
+    if state == "missing":
+        row = _row("Claude Code", False, "Claude Code was not found. It is needed for the chat. Install it from "
+                   'https://code.claude.com/docs/en/setup and start "claude" once to sign in.')
+    elif state == "signed out":
+        row = _row("Claude Code", False, 'Claude Code is not signed in. Start "claude" in a terminal once and follow the steps.')
+    else:
+        row = _row("Claude Code", True, "found, signed in" if state == "ready" else "found")
+    return {**row, "state": state}
 
 
 def _auth_status(program: str) -> str:
