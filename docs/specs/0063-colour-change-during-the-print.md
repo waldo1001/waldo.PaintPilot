@@ -1,8 +1,8 @@
 ---
 issue: 63
 title: More solid colours than toolheads, with a colour change during the print
-status: draft
-approved:
+status: approved
+approved: 2026-12-31, by waldo in the chat with Claude, who asked "Do you approve spec 0063 with these four choices?": "yes, approve 0063, merge it and build #60 and #63 first"
 depends: [60]
 ---
 
@@ -160,7 +160,7 @@ With a temporary `PAINTPILOT_DATA` and the real Claude Code, a model from `tests
 
 By waldo, in the chat with Claude on 2026-12-31: PaintPilot uses colour changes to get more solid colours than toolheads. He agreed to start from "suggest, never add by itself".
 
-Proposed by Claude, open until waldo says yes:
+Proposed by Claude, approved by waldo in the chat on 2026-12-31:
 
 1. **One change per toolhead.** On five toolheads that is up to ten colours. More changes make the page and the checks harder.
 2. **Only printers with separate toolheads.** On a printer that feeds one nozzle, PrusaSlicer writes a pause and a message instead of `M600`. That needs its own test.
@@ -171,7 +171,6 @@ Proposed by Claude, open until waldo says yes:
 
 ## 10. Left for the maintainer
 
-- Say yes or no to the four proposals in section 9.
 - One real print with a colour change, small, before a large model.
 
 ## 11. Built
