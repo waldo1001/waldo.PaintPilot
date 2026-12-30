@@ -244,7 +244,7 @@ def test_check_has_rows(pc, monkeypatch):
     with TestClient(web.build(session, talk), base_url="http://127.0.0.1:8737") as client:
         told = client.post("/api/check", json={}).json()
     assert [(r["what"], r["ok"]) for r in told["rows"]] == [("prusaslicer", False), ("claude", False), ("folder", True)]
-    assert all(set(r) == {"what", "ok", "text"} and r["text"] for r in told["rows"])
+    assert all(set(r) == {"what", "ok", "text"} | ({"state"} if r["what"] == "claude" else set()) and r["text"] for r in told["rows"])
     assert told["missing"] == [r["text"] for r in told["rows"] if not r["ok"]]
 
 
@@ -259,7 +259,7 @@ def test_the_start_text():
     for text in ("<h1>PaintPilot</h1>", "Paint a 3D model for multicolour printing by saying what you want.", "Go on with", "What does PaintPilot need?",
                  "not found", "This model needs PrusaSlicer 3.0", "The chat needs Claude Code", "Still not found.",
                  ">Try again<", ">Cancel<", ">Paint by hand<",
-                 "It is the AI that paints, a program by Anthropic that runs on your computer with your own account. Your message is kept."):
+                 "It is the AI that paints, a program by Anthropic that runs on your computer with your own account there.", "Your message is kept."):
         assert text in page, text
     assert re.search(r"PaintPilot uses it to turn <b id=\"needFile\"></b> into a project that can hold paint\. It is free\. Your own PrusaSlicer 2 can stay\.", page)
 

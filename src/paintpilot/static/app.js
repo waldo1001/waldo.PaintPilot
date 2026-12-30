@@ -439,26 +439,42 @@ $('what').onclick = async () => {
   $('what').setAttribute('aria-expanded', open);
   if (!open) return;
   const rows = (await check()).filter((r) => r.what in PROGRAMS);
-  $('needList').replaceChildren(...rows.map((r) => element('p', {}, r.ok ? element('b', { title: 'found' }, '\u2713') : $('notFound').content.cloneNode(true), ` ${PROGRAMS[r.what]}: `, ...linked(r.text))));
+  $('needList').replaceChildren(...rows.map((r) => element('p', {}, r.ok ? element('b', { title: 'found' }, '\u2713') : $(r.state === 'signed out' ? 'signedOut' : 'notFound').content.cloneNode(true), ` ${PROGRAMS[r.what]}: `, ...linked(r.text),
+    ...(['missing', 'signed out'].includes(r.state) ? [' ', setUpButton(r.text)] : []))));
   $('needList').scrollIntoView({ block: 'nearest' });
 };
+
+// For Claude Code the same window has the steps, without a message that waits.
+function setUpButton(text) {
+  const button = $('setUp').content.firstElementChild.cloneNode(true);
+  button.onclick = () => showNeed('claude', text, null);
+  return button;
+}
 
 // A window for a missing program, at the moment it is needed. A <dialog> keeps the page behind it out of reach.
 // When he closes it, `round` goes up: what a Try again of an earlier round still brings is not shown any more.
 let need = null, round = 0, trying = null;  // trying: the round in which a Try again is running
 function showNeed(what, text, retry, file = '', byItself = false) {
-  const box = $('needBox');
+  const box = $('needBox'), fresh = !box.open || need.what !== what;
   need = { what, retry, from: box.open ? need.from : document.activeElement };
   box.querySelectorAll('[data-need]').forEach((e) => { e.hidden = e.dataset.need !== what; });
   $('needFile').textContent = file;
-  $('needText').replaceChildren(...linked(text));
+  $('needText').replaceChildren(...(what === 'claude' ? [] : linked(text)));  // for Claude Code the steps say it
+  $('needKept').hidden = !retry;
+  $('needAgain').textContent = what === 'claude' ? 'Start' : 'Try again';
   $('needNote').textContent = trying === round && box.open ? $('stillMissing').content.textContent : '';
+  if (fresh) {
+    stopAsking();
+    $('needAgain').hidden = false;
+    if (what === 'claude') { shownSetup = null; showSetup(null); $('setupCopy').textContent = 'Copy'; watchSetup(); }
+  }
   if (box.open) return;
   box.showModal();
-  // By itself he may be typing: then the focus goes where no key presses anything.
-  $(byItself ? 'needTitle' : 'needAgain').focus();
+  // By itself he may be typing: then the focus goes where no key presses anything. For Claude Code there is no Start yet.
+  $(byItself || what === 'claude' ? 'needTitle' : 'needAgain').focus();
 }
 function closeNeed() {
+  stopAsking();
   if (!$('needBox').open) return;
   const from = need.from;
   $('needBox').close();
@@ -466,6 +482,7 @@ function closeNeed() {
 }
 function dismissNeed() { round++; closeNeed(); }
 $('needAgain').onclick = async () => {
+  if (!need.retry) return dismissNeed();  // opened without a message
   const mine = round;
   if (trying === mine) return;
   trying = mine;
@@ -475,6 +492,58 @@ $('needAgain').onclick = async () => {
 $('needCancel').onclick = dismissNeed;
 $('needHand').onclick = () => { dismissNeed(); turnTo('hand'); $('tabs').querySelector('[data-page=hand]').focus(); };
 $('needBox').oncancel = (e) => { e.preventDefault(); dismissNeed(); };  // Escape
+
+// While the window is open for Claude Code, it is asked how far he is: at once, and again 3 seconds after each answer.
+let watching = null, nextAsk = 0, shownSetup = null;
+function stopAsking() { watching = null; clearTimeout(nextAsk); }
+async function watchSetup() {
+  const mine = round, me = watching = {};
+  let told = null;
+  try { told = await (await fetch('/api/setup')).json(); } catch (e) { told = null; }  // the window stays as it is
+  if (me !== watching || mine !== round || !$('needBox').open) return;
+  if (told?.state) showSetup(told);
+  if (told?.state === 'ready') claudeReady = Promise.resolve(true);  // the example can use the real AI now
+  nextAsk = setTimeout(watchSetup, 3000);
+}
+
+// The first step that is not done is open. Before the first answer all of them show their title only.
+function showSetup(told) {
+  const state = told?.state ?? null, open = { missing: 0, 'signed out': 1, unknown: 1, ready: 2 }[state] ?? -1;
+  const held = document.activeElement;
+  [...$('setup').children].forEach((step, i) => {
+    step.querySelector('.done').hidden = i >= open;
+    step.querySelector('.how').hidden = i !== open;
+  });
+  $('setupUnknown').hidden = state !== 'unknown';
+  $('needAgain').hidden = state !== 'ready' && state !== 'unknown';
+  if (told) {
+    $('setupCommand').value = told.command;
+    $('setup').querySelectorAll('[data-system]').forEach((e) => { e.hidden = !e.dataset.system.includes(told.system); });
+  }
+  if (state !== shownSetup) $('needNote').textContent = '';  // what was said about the step before
+  shownSetup = state;
+  // The focus stays, unless what it was on is gone.
+  if ($('needBox').contains(held) && held.closest('[hidden]')) $('needTitle').focus();
+}
+$('setupCopy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($('setupCommand').value);
+    $('setupCopy').textContent = 'Copied';
+  } catch (e) {
+    $('setupCommand').focus(); $('setupCommand').select();
+    $('setupCopy').textContent = `Press ${/^Mac/.test(navigator.platform) ? 'Cmd+C' : 'Ctrl+C'}`;  // PaintPilot and the page are on the same computer
+  }
+};
+$('setupCommand').onfocus = () => $('setupCommand').select();
+$('setupSignIn').onclick = async (event) => {
+  if (event.detail > 1) return;  // a double click opens one window
+  const mine = round;
+  $('needNote').textContent = '';
+  let trouble;
+  try { trouble = (await (await fetch('/api/setup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ do: 'sign in' }) })).json()).error || ''; }
+  catch (e) { trouble = 'No connection with PaintPilot'; }
+  if (mine === round) $('needNote').textContent = trouble;
+};
 
 // Claude Code that is not signed in is only noticed after a message: ask when an answer to one from this page failed.
 let awaiting = null;  // { id of the answer, the message that was sent }

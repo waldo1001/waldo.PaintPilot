@@ -26,7 +26,7 @@ and nobody has used it there yet. It slices, but **nothing was printed with it y
 You need Windows, Linux, or a Mac with Apple silicon (M1 or newer). On an Intel Mac it cannot be installed: a library it needs has no version for it.
 
 1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/), a small program that brings Python and everything else along.
-2. For the chat: install [Claude Code](https://code.claude.com/docs) and sign in once with `claude`. It uses your own Claude account.
+2. For the chat you need [Claude Code](https://code.claude.com/docs), with your own account at Anthropic. PaintPilot helps you to install it and sign in when you send your first message.
 3. For STL files, mixes and the print check: install [PrusaSlicer 3.0.0-beta1](https://github.com/prusa3d/PrusaSlicer/releases/tag/version_3.0.0-beta1).
    On a Mac drag it to Applications; on Windows extract the zip in Downloads. Another place: set `PAINTPILOT_SLICER` to the program file.
    On Linux it is a Flatpak, see [below](#prusaslicer-30-on-linux).
