@@ -1,8 +1,8 @@
 ---
 issue: 12
 title: Install PaintPilot with uvx paintpilot app
-status: draft
-approved:
+status: approved
+approved: 2026-12-30, by waldo in the chat with Claude, who asked "Shall I approve spec 0012, so that PaintPilot goes on PyPI from the next release?": "yes, approve 0012"
 depends: []
 ---
 
@@ -75,7 +75,7 @@ The release skill gets that as a step, marked "only the first time after spec 00
 **`.claude/skills/paintpilot-release/SKILL.md`.** Step 4, from that first release on: only the link to `PaintPilot.bat` and that file hold the version. Step 7: `UV_CACHE_DIR=<new folder> uvx paintpilot@X.Y.Z --help`. A new sentence at the end: a number that reached
 PyPI is used up, also when the release was wrong.
 
-**`docs/DECISIONS.md`.** D14 gets a pointer to D18: `Releases are on GitHub and on PyPI, from the first release after 0.2.0, without a stored password`.
+**`docs/DECISIONS.md`.** Nothing to do: D18 came with the approval of this spec.
 
 ## 6. Acceptance criteria
 
@@ -100,11 +100,9 @@ In `tests/test_tools.py`:
 
 ## 9. Decisions
 
-**Open, for the maintainer:**
+- From the next release, and not only after PrusaSlicer 3.0 is final: waldo in the chat with Claude, 2026-12-30: "yes, approve 0012". See D18.
 
-1. **When.** From the next release (recommended: the short command is the largest win for a new user, and the name is safe from then on), or after PrusaSlicer 3.0 is final, as D14 says now.
-
-Proposed by Claude, for the maintainer to approve with the spec:
+Proposed by Claude, approved with the spec:
 
 - PyPI before GitHub in the workflow, so that the page never shows a command that does not work.
 - PyPI and not npm: npm is for JavaScript, and PaintPilot is Python. A package there could only be a shell that fetches the Python one from somewhere else, and the user would need Node.js besides uv.
