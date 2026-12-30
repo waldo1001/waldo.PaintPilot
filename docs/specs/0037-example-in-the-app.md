@@ -1,7 +1,7 @@
 ---
 issue: 37
 title: Try PaintPilot on an example, without a model of your own
-status: approved
+status: built
 approved: 2026-12-29, by waldo in the chat with Claude: "yes, approve all three, update #31 and merge"
 depends: [36]
 ---
@@ -131,3 +131,18 @@ Proposed by Claude, approved by waldo in the chat on 2026-12-29:
 Watch one person who never saw PaintPilot, from the double-click to his first own model, without helping.
 
 ## 11. Built
+
+As written, with these notes.
+
+- `Operation` has a field `palette`, because *Undo* must bring back the colours (criterion 3). Undo and Redo each keep what was there at
+  that moment. A colour changed by hand between them is replaced by Redo and comes back with the next Undo.
+- The memory file keeps `palette` per operation, beside the `recorded` of section 3. Older versions open such a file, but *Undo* of a
+  played answer does not restore colours there; *Take this back* does. When an older version saves the memory again, those colours are
+  gone for *Undo*.
+- Choices this spec did not cover: a sentence counts as used once its answer did not fail, also after *Take this back*, so without
+  Claude Code the three cannot be played again; the last text stays under the third answer; the orange border is on the first sentence
+  still offered; new text `There is no such recorded answer.`
+- `paintpilot web` opens the chest for painting by hand, without the sentences, because it has no chat.
+- A copy saved under another path (`save_project`) is an ordinary project, so `slice_check` works on it.
+- Not tested: Safari, Firefox, Windows and Linux in a browser, a screen reader, a start through uvx, and the second and third sentence
+  with the real Claude Code.
