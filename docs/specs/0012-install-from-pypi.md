@@ -1,7 +1,7 @@
 ---
 issue: 12
 title: Install PaintPilot with uvx paintpilot app
-status: approved
+status: built
 approved: 2026-12-30, by waldo in the chat with Claude, who asked "Shall I approve spec 0012, so that PaintPilot goes on PyPI from the next release?": "yes, approve 0012"
 depends: []
 ---
@@ -117,3 +117,13 @@ Proposed by Claude, approved with the spec:
 3. In the GitHub repository, the environment `pypi`, for tags `v*` only. A session with his `gh` can do this after his yes.
 
 ## 11. Built
+
+As written, with these notes.
+
+- `README.md` and its test are unchanged, as section 5, "When" says. They are a step in the release skill, for the first release on PyPI.
+- The spec missed a sentence of the README: for the newest code, put `git+https://...` "in the place of the address". The same step now
+  gives it the whole command, `uvx --from git+https://github.com/waldo1001/waldo.PaintPilot paintpilot app`.
+- The release skill also says what to do when `pypi` or `publish` fails.
+- Section 10 is done by the maintainer (2026-12-30).
+- Not tested: the `pypi` job, which is untried until the first release with it, and so trusted publishing, *Re-run failed jobs*,
+  `uvx paintpilot app` from PyPI and the look of the page there.
