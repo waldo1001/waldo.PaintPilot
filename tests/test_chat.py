@@ -5,13 +5,14 @@ import os
 import sys
 import time
 
+import numpy as np
 import pytest
 from conftest import MMU, cube, write_project3
 from PIL import Image
 from starlette.testclient import TestClient
 
 from paintpilot import chat as chats
-from paintpilot import web
+from paintpilot import example, memory, web
 from paintpilot.session import Session
 
 CAMERA = {"azimuth": 0, "elevation": 0, "target": [180, 180, 10], "scale": 20, "width": 640, "height": 480}
@@ -382,3 +383,215 @@ def test_an_stl_gets_a_project_beside_it_once(app, tmp_path, monkeypatch, some_p
     (tmp_path / "empty.stl").write_bytes(b"")
     for name, told in (("empty.stl", "is empty"), ("nothing.stl", "does not exist")):
         assert told in app.post("/api/op", json={"op": "open", "path": str(tmp_path / name)}).json()["error"]
+
+
+# ------------------------------------------------------------ recorded answers in the example (spec 0037)
+
+
+@pytest.fixture
+def chest(tmp_path):
+    """The example, open in a chat with a stand-in for Claude Code."""
+    log, program = tmp_path / "told.jsonl", stand_in(tmp_path)
+    session = Session()
+    session.open(example.ready())
+    talk = chats.Chat(session, chats.Claude(str(program)))
+    talk.tools_at = "http://127.0.0.1:8737/mcp"
+    with TestClient(web.build(session, talk), base_url="http://127.0.0.1:8737") as client:
+        client.talk, client.session = talk, session
+        client.told = lambda: [json.loads(x) for x in log.read_text().splitlines()]
+        yield client
+        talk.stop()
+
+
+def look_of(session):
+    """States, split triangles, colours and mixes."""
+    return (session.paint.states.tolist(), {i: t.tolist() for i, t in session.paint.trees.items()},
+            list(session.palette.colors), [dict(m) for m in session.palette.mixes])
+
+
+def recorded(step):
+    kept = example.recording()["steps"][step]
+    return (np.frombuffer(base64.b64decode(kept["states"]), "<i2").tolist(),
+            {int(i): t for i, t in kept["trees"].items()}, kept["colors"], kept["mixes"])
+
+
+def play(app, step):
+    return app.post("/api/chat", json={"do": "play", "step": step})
+
+
+def test_play_and_take_back(chest):
+    session = chest.session
+    session.define_mix([(1, 0.5), (2, 0.5)])
+    session.brush(session.look("front"), [(500, 500)], 3, 3)  # split triangles
+    assert session.paint.trees
+    seen = [look_of(session)]
+    kept = example.recording()["steps"]
+    for step in range(3):
+        assert play(chest, step).status_code == 200
+        assert look_of(session) == recorded(step)
+        seen.append(look_of(session))
+    messages = chest.get("/api/chat").json()["messages"]
+    assert [m["who"] for m in messages] == ["you", "paintpilot"] * 3
+    for number, step in enumerate(kept):
+        asked, answer = messages[2 * number : 2 * number + 2]
+        assert asked["text"] == step["say"] and asked["can_go_back"] and asked["spots"] == []
+        assert answer["state"] == "done" and answer["recorded"] is True
+        assert (answer["text"], answer["seconds"], answer["steps"]) == (step["answer"], step["seconds"], step["tools"])
+    for number in (2, 1, 0):
+        assert "error" not in chest.post("/api/chat", json={"do": "back", "message": 2 * number + 1}).json()
+        assert look_of(session) == seen[number]
+
+
+def test_play_is_one_undo_step(chest):
+    session = chest.session
+    seen = [look_of(session)]
+    for step in range(3):
+        steps = len(session.done)
+        play(chest, step)
+        assert len(session.done) == steps + 1
+        assert session.done[-1].text == f"Recorded: {example.recording()['steps'][step]['say']}"
+        seen.append(look_of(session))
+    assert seen[3][2] != seen[2][2]  # the ghost chest loads other filaments
+    for level in (2, 1, 0):
+        session.undo()
+        assert look_of(session) == seen[level]
+    for level in (1, 2, 3):
+        session.redo()
+        assert look_of(session) == seen[level]
+    assert session.unsaved()
+
+
+def test_play_only_in_the_example(app):
+    before = look_of(app.session)
+    answer = play(app, 0)
+    assert answer.status_code == 400 and answer.json()["error"] == "Only the example has recorded answers."
+    assert look_of(app.session) == before and app.get("/api/chat").json()["messages"] == []
+
+
+def test_play_while_busy(chest):
+    send(chest, "please wait")
+    wait(chest, busy=True)
+    before = look_of(chest.session)
+    answer = play(chest, 0)
+    assert answer.json()["error"] == "Still working on your last message. Wait, or stop it."
+    assert look_of(chest.session) == before and len(chest.get("/api/chat").json()["messages"]) == 2
+
+
+def test_play_a_step_that_is_not_there(chest):
+    for step in (-1, 3):
+        assert play(chest, step).status_code == 400
+    assert chest.get("/api/chat").json()["messages"] == [] and chest.session.operations == 0
+
+
+def test_played_after_painting_by_hand(chest):
+    session = chest.session
+    session.fill_all(4)
+    by_hand = look_of(session)
+    play(chest, 0)
+    assert look_of(session) == recorded(0)
+    session.undo()
+    assert look_of(session) == by_hand
+
+
+def test_the_note_for_claude(chest):
+    play(chest, 0)
+    play(chest, 1)
+    send(chest, "echo"), wait(chest)
+    told = chest.told()[-1]["content"][-1]["text"]
+    note = "[The user played a recorded answer. You did not paint that yourself. Look at the model before you go on.]"
+    assert told.count(note) == 1 and "painted by hand" not in told
+
+
+def test_recorded_is_remembered(chest):
+    session = chest.session
+    seen = [look_of(session)]
+    for step in range(3):
+        play(chest, step)
+        seen.append(look_of(session))
+    memory.write(session, chest.talk)
+    again = Session()
+    again.open(example.ready())
+    talk = chats.Chat(again)
+    memory.recall(again, talk)
+    assert [m.get("recorded") for m in talk.state()["messages"]] == [None, True] * 3
+    assert look_of(again) == seen[3]
+    again.undo()
+    assert look_of(again) == seen[2]  # colours too, after a restart
+    again.redo()
+    assert look_of(again) == seen[3]
+
+
+def remembered(chest):
+    """The example as it comes back after a restart."""
+    memory.write(chest.session, chest.talk)
+    again = Session()
+    again.open(example.ready())
+    memory.recall(again, chats.Chat(again))
+    return again
+
+
+def test_redo_keeps_a_mix_made_after_a_played_answer(chest):
+    session = chest.session
+    session.define_mix([(1, 0.5), (2, 0.5)])
+    play(chest, 0)  # the recording has no mixes
+    assert session.define_mix([(3, 0.5), (4, 0.5)])["id"] == 6
+    session.fill_all(6)
+    seen = look_of(session)
+    session.undo(2)
+    session.redo(2)
+    assert look_of(session) == seen
+
+
+def test_redo_keeps_a_filament_changed_after_a_played_answer(chest):
+    session = chest.session
+    play(chest, 2)  # the ghost chest loads other filaments
+    session.set_toolhead_color(5, "#00FF00")
+    seen = look_of(session)
+    session.undo()
+    assert session.palette.colors == list(example.COLORS)
+    session.redo()
+    assert look_of(session) == seen
+
+
+def test_undo_keeps_a_filament_changed_before_redo(chest):
+    session = chest.session
+    play(chest, 2)  # the ghost chest loads other filaments
+    session.undo()
+    session.set_toolhead_color(5, "#00FF00")
+    seen = look_of(session)
+    session.redo()
+    assert look_of(session) == recorded(2)
+    session.undo()
+    assert look_of(session) == seen
+
+
+def test_redo_keeps_the_colours_of_several_played_answers(chest):
+    session = chest.session
+    for step in range(3):
+        session.set_toolhead_color(5, f"#0000{step}0")  # so that every step has colours of its own to put back
+        play(chest, step)
+    session.set_toolhead_color(5, "#00FF00")
+    seen = look_of(session)
+    session.undo(3)
+    session.redo(3)
+    assert look_of(session) == seen
+
+
+def test_redo_and_undo_keep_colours_after_a_restart(chest):
+    session = chest.session
+    play(chest, 2)
+    session.set_toolhead_color(5, "#00FF00")
+    played = look_of(session)
+    session.undo()
+    again = remembered(chest)
+    again.redo()
+    assert look_of(again) == played
+
+    session.redo()
+    session.undo()
+    session.set_toolhead_color(5, "#FF00FF")
+    by_hand = look_of(session)
+    session.redo()
+    again = remembered(chest)
+    again.undo()
+    assert look_of(again) == by_hand

@@ -82,7 +82,7 @@ def write(session: Session, chat=None) -> str | None:
         pack, rows = _Pack(), []
         for o, active in [(o, True) for o in done] + [(o, False) for o in undone]:
             steps = o.inverse if active else o.redo
-            rows.append({"number": o.number, "text": o.text, "color": o.color, "area": o.area, "active": active, "steps": len(steps)})
+            rows.append({"number": o.number, "text": o.text, "color": o.color, "area": o.area, "active": active, "steps": len(steps), "palette": o.palette})
             for change in steps:
                 pack.add(change)
         head = {
@@ -125,7 +125,7 @@ def recall(session: Session, chat=None) -> dict:
             done, undone = [], []
             for row in head["rows"] if same else []:
                 steps, changes = changes[: row["steps"]], changes[row["steps"] :]
-                one = Operation(row["number"], row["text"], row["color"], steps if row["active"] else [], row["area"])
+                one = Operation(row["number"], row["text"], row["color"], steps if row["active"] else [], row["area"], palette=row.get("palette"))
                 if not row["active"]:
                     one.redo = steps
                 (done if row["active"] else undone).append(one)

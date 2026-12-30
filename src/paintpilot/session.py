@@ -33,6 +33,7 @@ class Operation:
     inverse: list[Change]
     area: float
     redo: list[Change] | None = None
+    palette: list | None = None  # [colours, mixes] before and after, when the operation changed them
 
 
 class Session(PartTools, Aftercare):
@@ -228,6 +229,42 @@ class Session(PartTools, Aftercare):
     def unsaved(self) -> bool:
         with self.lock:
             return self.project is not None and (self.settings_changed or self._place() != self.saved_at)
+
+    # ------------------------------------------------------------ paint from outside
+
+    def put_paint(self, text: str, states, trees, colors: list[str], mixes: list[dict]) -> dict:
+        """Replace all paint, the colours and the mixes, as one operation."""
+        with self.lock:
+            self._need_project()
+            states = np.array(states, np.int16)
+            if len(states) != len(self.paint.states):
+                raise PaintError("That paint does not fit this model.")
+            trees = {int(i): np.array(t, np.int16) for i, t in trees.items()}
+            differs = states != self.paint.states
+            for i in set(trees) | set(self.paint.trees):
+                differs[i] = not np.array_equal(trees.get(i), self.paint.trees.get(i))
+            changed = np.flatnonzero(differs)
+            before = [list(self.palette.colors), [dict(m) for m in self.palette.mixes]]
+            after = [list(colors), [dict(m) for m in mixes]]
+            if before != after:
+                self._set_palette(after, before)
+            change = Change(changed, states[changed], {int(i): trees[int(i)] for i in changed if int(i) in trees})
+            operation = self._commit(text, -1, [change])
+            operation.palette = [before, after] if before != after else None
+            return {"operation": operation.number, "changed_triangles": len(changed)}
+
+    def _palette_now(self) -> list:
+        """A copy of the colours and mixes."""
+        return [list(self.palette.colors), [dict(m) for m in self.palette.mixes]]
+
+    def _set_palette(self, wanted: list, other: list) -> None:
+        """Colours and mixes of one side of an operation. Mixes that were made since stay."""
+        colors, mixes = wanted
+        known = {m["id"] for m in [*mixes, *other[1]]}
+        self.palette.colors = list(colors)
+        self.palette.mixes = [dict(m) for m in mixes] + [m for m in self.palette.mixes if m["id"] not in known]
+        mixing.look_up(self.palette.colors, self.palette.recipes())
+        self.settings_changed = True
 
     # ------------------------------------------------------------ palette
 
@@ -816,6 +853,10 @@ class Session(PartTools, Aftercare):
             for _ in range(min(count, len(self.done))):
                 operation = self.done.pop()
                 operation.redo = [self.paint.apply(c) for c in reversed(operation.inverse)][::-1]
+                if operation.palette:
+                    now = self._palette_now()  # Redo brings back what is there now, also what was changed since
+                    self._set_palette(*operation.palette)
+                    operation.palette = [operation.palette[0], now]
                 self.undone.append(operation)
                 names.append(f"{operation.number}: {operation.text}")
             if names:
@@ -830,6 +871,10 @@ class Session(PartTools, Aftercare):
             for _ in range(min(count, len(self.undone))):
                 operation = self.undone.pop()
                 operation.inverse = [self.paint.apply(c) for c in operation.redo]
+                if operation.palette:
+                    now = self._palette_now()  # and the next Undo what is there now
+                    self._set_palette(*operation.palette[::-1])
+                    operation.palette = [now, operation.palette[1]]
                 self.done.append(operation)
                 names.append(f"{operation.number}: {operation.text}")
             if names:

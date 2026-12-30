@@ -19,7 +19,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import check, folders, library, packing, printers, slicer, strip, views_of_spots
+from . import check, example, folders, library, packing, printers, slicer, strip, views_of_spots
 from .errors import Needs
 from .session import PaintError, Session
 from .view import Camera
@@ -146,6 +146,7 @@ class PrintCheck:
         return {"busy": self.busy, "result": self.result, "error": self.error, "old": self.of != (self.session.opened, self.session.version)}
 
     def start(self) -> dict:
+        example.not_for_printing(self.session)
         with self.lock:
             if self.busy:
                 return self.state()
@@ -171,6 +172,14 @@ class PrintCheck:
 def build(session: Session, chat=None, keeper=None) -> Starlette:
     printing = PrintCheck(session)
 
+    def sentences() -> dict | None:
+        if not example.is_open(session):
+            return None
+        try:
+            return {"sentences": [step["say"] for step in example.recording()["steps"]]}
+        except PaintError:
+            return None  # without its recording the chest is a model like any other
+
     def state() -> dict:
         with session.lock:
             if session.project is None:
@@ -184,6 +193,7 @@ def build(session: Session, chat=None, keeper=None) -> Starlette:
                 "palette": info["palette"],
                 "log": session.log(),
                 "chat": chat is not None,
+                "example": sentences(),
                 "names": sorted(session.names),
                 "variations": [{"name": v["name"], "colors": sorted({e["color"] for e in v["palette"]} - {e["color"] for e in session.palette.entries()})}
                                for v in session.open_variations()],
@@ -255,16 +265,17 @@ def build(session: Session, chat=None, keeper=None) -> Starlette:
 
     def operate(body: dict) -> dict:
         name = body.get("op")
-        if name == "open":
+        if name in ("open", "example"):
             if session.unsaved() and not body.get("leave"):
                 raise PaintError("There is paint that is not saved.")
-            path, made = project_of(body["path"], body.get("setup"))
+            path, made = project_of(body["path"], body.get("setup")) if name == "open" else (example.ready(), False)
             if path is None:
                 return {"choose_printer": body["path"], **printers.options()}
             if chat is not None and chat.busy:
                 chat.stop()
             out = keeper.open(path) if keeper else session.open(path)
-            recent(out["path"])
+            if not example.is_open(session):
+                recent(out["path"])
             return {**out, "made": made}
         if name in ("pick_variation", "drop_variations"):
             out = session.pick_variation(int(body["number"])) if name == "pick_variation" else session.drop_variations()
@@ -272,6 +283,7 @@ def build(session: Session, chat=None, keeper=None) -> Starlette:
                 chat.picked(out["picked"])
             return out
         if name == "colour_test":
+            example.not_for_printing(session)
             made = strip.make(session)
             trouble = _shown(made["file"])
             return {**made, "opened": not trouble, "trouble": trouble}
@@ -362,6 +374,8 @@ def build(session: Session, chat=None, keeper=None) -> Starlette:
                              [str(p) for p in body.get("pictures", [])], body.get("look"))
         if name == "stop":
             return chat.stop()
+        if name == "play":
+            return chat.play(int(body["step"]))
         if name == "doubts":
             return chat.look_at(int(body["message"]), [int(i) for i in body["which"]], bool(body["fix"]))
         if name == "back":
@@ -394,6 +408,7 @@ def build(session: Session, chat=None, keeper=None) -> Starlette:
         try:
             with session.lock:
                 session._need_project()
+                example.not_for_printing(session)
                 saved = session.save() if session.unsaved() else None
                 path = session.project.path
             try:

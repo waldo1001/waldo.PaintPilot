@@ -264,3 +264,33 @@ def test_the_recorder_asks_for_an_existing_folder_first(tmp_path):
                           capture_output=True, encoding="utf-8", errors="replace", timeout=300)
     assert done.returncode != 0 and f"There is no folder {out.parent}" in done.stderr
     assert "> " not in done.stdout  # no sentence was sent
+
+
+# ------------------------------------------------------------ the example in the app (spec 0037)
+
+
+def test_ready_makes_it_once():
+    path = example.ready()
+    assert path == example.place() and Path(path).name == "Treasure chest.3mf" and Path(path).parent.name == "example"
+    first = Path(path).read_bytes(), os.stat(path).st_mtime_ns
+    assert example.ready() == path
+    assert (Path(path).read_bytes(), os.stat(path).st_mtime_ns) == first
+
+
+def test_a_damaged_example():
+    path = Path(example.ready())
+    aside = path.with_name("Treasure chest.3mf.damaged")
+    for broken in (b"not a zip", b"broken again"):  # the second one replaces the first
+        path.write_bytes(broken)
+        example.ready()
+        assert aside.read_bytes() == broken
+        assert project3.read(str(path)).parts[0].paint == {}
+
+
+def test_put_paint_that_does_not_fit(tmp_path):
+    session = opened(tmp_path)
+    before = session.paint.states.copy(), session.operations, list(session.palette.colors), session.version
+    with pytest.raises(PaintError, match="That paint does not fit this model."):
+        session.put_paint("x", np.zeros(3, np.int16), {}, ["#000000"] * 5, [])
+    assert np.array_equal(session.paint.states, before[0])
+    assert (session.operations, session.palette.colors, session.version) == before[1:]

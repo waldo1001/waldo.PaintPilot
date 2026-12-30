@@ -14,11 +14,12 @@ from pathlib import Path
 
 import numpy as np
 
-from . import project3
+from . import library, project3
 from .errors import PaintError
 
 COLORS = ("#FFFFFF", "#7A4A2A", "#8A1C1C", "#D9A520", "#1A1A1A")
 RECORDING = str(Path(__file__).parent / "chest.json")
+NOT_PRINTABLE = "The example has no printer settings. Open a model of your own to print."
 
 # Millimetres. The front is towards -y, as in the views.
 WIDE, DEEP = 30.5, 21.0  # half of the width and of the depth of the box
@@ -190,3 +191,37 @@ def recording() -> dict:
     if not fits:
         raise PaintError("The example is damaged.")
     return kept
+
+
+# ------------------------------------------------------------ the example in the app
+
+
+def place() -> str:
+    return os.path.abspath(library.FOLDER / "example" / "Treasure chest.3mf")
+
+
+def ready() -> str:
+    """The example project, made when it is not there. One that cannot be read is put aside, not deleted."""
+    path = place()
+    if os.path.exists(path):
+        try:
+            project3.read(path)
+            return path
+        except Exception:  # whatever is wrong with it
+            os.replace(path, path + ".damaged")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    project(path)
+    return path
+
+
+def is_open(session) -> bool:
+    try:
+        return session.project is not None and os.path.samefile(session.project.path, place())
+    except OSError:
+        return False
+
+
+def not_for_printing(session) -> None:
+    """Before anything that needs printer settings: the example has none."""
+    if is_open(session):
+        raise PaintError(NOT_PRINTABLE)

@@ -42,7 +42,7 @@ You need Windows, Linux, or a Mac with Apple silicon (M1 or newer). On an Intel 
 uvx --from https://github.com/waldo1001/waldo.PaintPilot/releases/download/v0.1.1/paintpilot-0.1.1-py3-none-any.whl paintpilot app
 ```
 
-Your browser opens with PaintPilot. The first start downloads about 100 MB of Python and libraries, which take about 600 MB on disk. Stop it with Ctrl+C.
+Your browser opens with PaintPilot. Press *Try it with a treasure chest* first. The first start downloads about 100 MB of Python and libraries, which take about 600 MB on disk. Stop it with Ctrl+C.
 
 For the newest code instead of the release, put `git+https://github.com/waldo1001/waldo.PaintPilot` in the place of the address (this needs git).
 

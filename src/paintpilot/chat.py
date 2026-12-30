@@ -18,9 +18,10 @@ import threading
 import time
 from pathlib import Path
 
+import numpy as np
 from PIL import Image
 
-from . import library, views_of_spots
+from . import example, library, views_of_spots
 from .errors import Needs, PaintError
 from .mcp_server import INSTRUCTIONS
 from .session import Session
@@ -57,6 +58,8 @@ sees your paint appear. Everything below about the tools applies; these rules co
 - He can take your work back himself. A note in brackets tells you when he did, or when he painted by hand.
 
 """
+PLAYED = "The user played a recorded answer. You did not paint that yourself. Look at the model before you go on."
+BUSY = "Still working on your last message. Wait, or stop it."
 MODELS = {"sonnet": "Sonnet", "opus": "Opus", "haiku": "Haiku"}
 # The project belongs to the viewer: the agent must not swap it under the user.
 NOT_ALLOWED = ("open_project", "study_picture", "create_project", "list_printers", "import_v2_paint", "slice_check")
@@ -251,7 +254,7 @@ class Chat:
         with self.lock:
             self._follow_project()
             if self.busy:
-                raise PaintError("Still working on your last message. Wait, or stop it.")
+                raise PaintError(BUSY)
             if not text and not spots and not pictures and not look:
                 raise PaintError("Type what you want, or mark a spot.")
             text = text or (f"Paint this model in the look {look}." if look else "Paint it like this picture." if pictures else "Fix this.")
@@ -283,6 +286,32 @@ class Chat:
             self._changed()
         threading.Thread(target=self._work, args=(process, answer, content, before), daemon=True).start()
         return {"sent": number}
+
+    def play(self, step: int) -> dict:
+        """In the example, without an agent: a sentence and its answer as they were recorded, and the paint of then."""
+        with self.lock:
+            self._follow_project()
+            if not example.is_open(self.session):
+                raise PaintError("Only the example has recorded answers.")
+            if self.busy:
+                raise PaintError(BUSY)
+            steps = example.recording()["steps"]
+            if not 0 <= step < len(steps):
+                raise PaintError("There is no such recorded answer.")
+            kept = steps[step]
+            with self.session.lock:
+                before = {**self.session.moment(), "operation": self.session.operations}
+                states = np.frombuffer(base64.b64decode(kept["states"]), "<i2")
+                self.session.put_paint(f"Recorded: {kept['say']}", states, kept["trees"], kept["colors"], kept["mixes"])
+                self._seen()
+            number = len(self.messages) + 1
+            self.messages.append({"id": number, "who": "you", "text": kept["say"], "spots": [], "before": before, "back": False, "pictures": []})
+            self.messages.append({"id": number + 1, "who": "paintpilot", "text": kept["answer"], "steps": kept["tools"], "seconds": kept["seconds"],
+                                  "state": "done", "recorded": True})
+            if PLAYED not in self.notes:
+                self.notes.append(PLAYED)
+            self._changed()
+            return {"played": number}
 
     def _content(self, text: str, spots: list[dict], camera, given: list[bytes] = (), extra: str = "") -> list[dict]:
         session = self.session
