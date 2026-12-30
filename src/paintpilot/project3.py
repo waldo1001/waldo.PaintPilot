@@ -28,7 +28,8 @@ PAINT_KEY = "mmSegmentationFacets"
 VERSION_KEY = "mmSegmentationFacetsVersion"
 MAX_PAINTING_VERSION = 2
 # What a file with unexpected content makes Python raise. Not OSError: a file that cannot be opened is not damaged.
-BROKEN = (ValueError, LookupError, TypeError, AttributeError, OverflowError, RecursionError, ET.ParseError,
+# RuntimeError: zipfile raises it for an entry marked as encrypted or packed in an unknown way.
+BROKEN = (ValueError, LookupError, TypeError, AttributeError, OverflowError, RuntimeError, ET.ParseError,
           zlib.error, zipfile.BadZipFile, EOFError)
 
 

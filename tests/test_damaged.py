@@ -65,6 +65,18 @@ def _model(old, new):
     return project3.MODEL, rewrite
 
 
+def _first_vertex(x):
+    """The x of the first vertex."""
+
+    def rewrite(data):
+        out, found = re.subn(rb'(<vertex x=")[^"]*', rb"\g<1>" + x.encode(), data, count=1)
+        assert found
+        return out
+
+    return project3.MODEL, rewrite
+
+
+ITEM = 'transform="1 0 0 0 1 0 0 0 1 180 180 0"'
 FIRST = ["config_containers", 0]
 CONFIGURATION = [*FIRST, "configuration"]
 COLOURS = [*CONFIGURATION, "project_settings", "extruder_colour"]
@@ -117,6 +129,11 @@ CASES = {
     "wrong length matrix": _model('transform="1 0 0 0 1 0 0 0 1 0 0 0"', 'transform="1 0 0"'),
     "component without object id": _model('<component objectid="10"/>', "<component/>"),
     "component of a missing object": _model('<component objectid="20"', '<component objectid="99"'),
+    "vertex is not a number": _first_vertex("nan"),
+    "vertex is infinite": _first_vertex("inf"),
+    "vertex is huge": _first_vertex("1e300"),
+    "transform overflows": _model(ITEM, 'transform="1e300 0 0 0 1e300 0 0 0 1e300 0 0 0"'),
+    "transform is not a number": _model(ITEM, 'transform="1 0 0 0 1 0 0 0 1 nan 0 0"'),
     "component of a missing file": _model('<component objectid="10"/>', '<component objectid="10" path="/3D/Objects/gone.model"/>'),
 }
 
@@ -132,7 +149,29 @@ def test_unexpected_content_says_damaged(tmp_path, case):
     assert (session.project, session.palette, session.paint, session.opened) == before
 
 
-@pytest.mark.parametrize("case", ["project is a list", "no model", "colour is a number", "paint string is a number"])
+# Offset in a central directory record of the zip, and the byte put there.
+ZIP_BYTES = {"unknown compression": (10, 99), "marked as encrypted": (8, 1)}
+
+
+@pytest.mark.parametrize("case", ZIP_BYTES)
+def test_a_changed_zip_directory_says_damaged(tmp_path, case):
+    session = Session()
+    session.open(write_project3(tmp_path / "good.3mf", [cube()]))
+    before = session.project, session.palette, session.paint, session.opened
+    broken = tmp_path / "bad.3mf"
+    write_project3(broken, [cube()])
+    data = bytearray(broken.read_bytes())
+    record = data.rindex(project3.PROJECT.encode()) - 46  # the name follows 46 bytes of the record
+    assert data[record : record + 4] == b"PK\x01\x02"
+    offset, value = ZIP_BYTES[case]
+    data[record + offset] = value
+    broken.write_bytes(data)
+    with pytest.raises(ValueError, match=DAMAGED):
+        session.open(str(broken))
+    assert (session.project, session.palette, session.paint, session.opened) == before
+
+
+@pytest.mark.parametrize("case", ["project is a list", "no model", "colour is a number", "paint string is a number", "vertex is not a number"])
 def test_the_page_is_told_that_the_file_is_damaged(tmp_path, case):
     broken = _rewrite(write_project3(tmp_path / "bad.3mf", [cube()]), *CASES[case])
     client = TestClient(web.build(Session(), None), base_url="http://127.0.0.1:8737", raise_server_exceptions=False)
