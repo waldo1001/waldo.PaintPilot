@@ -1,7 +1,7 @@
 ---
 issue: 31
 title: PaintPilot helps to set up Claude Code
-status: approved
+status: built
 approved: 2026-12-30, by waldo in the chat with Claude, who asked "Approve spec 0031?": "Approve"
 depends: [38]
 ---
@@ -135,3 +135,14 @@ Proposed by Claude, approved with the spec:
 Watch one person without terminal experience go through the window. Somebody on Windows and on Linux who presses the button.
 
 ## 11. Built
+
+As written, with these notes.
+
+- The script for the sign-in sets no `PATH`, as section 5 says. A Claude Code from npm may then not find `node` in the new window, mostly on Linux.
+- The script removes itself; its empty folder, for this user only (0700), stays.
+- The list on the start screen is not looked at again when the window closes: it stays as it was until it is folded and unfolded.
+- New texts beside those of section 5: the button says `Copied`, or `Press Cmd+C` / `Press Ctrl+C` when the clipboard is refused.
+- While the window is open, `claude auth status` is started every 3 seconds, after each answer.
+- Seen on a Mac with a stand-in for Claude Code, at 1280 and 800 pixels wide: the steps and the changes between them, Escape, *Paint by hand*, a double click on *Start*, the list, the example and `paintpilot web`.
+- Tried for real on a Mac with an empty `CLAUDE_CONFIG_DIR`: *Open the sign-in* starts `claude auth login` in a terminal. It was stopped there, without signing in.
+- Not tested: signing in to the end, Windows and Linux for real, the PowerShell wording in a browser, the text for a refused clipboard, Safari, Firefox and a screen reader.
