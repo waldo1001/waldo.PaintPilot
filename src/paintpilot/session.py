@@ -53,26 +53,37 @@ class Session(PartTools, Aftercare):
                 raise PaintError(f"{path} does not exist")
             if os.path.getsize(path) == 0:
                 raise PaintError(f"{path} is empty. In Dropbox: make the file available offline first.")
-            project = project3.read(path)
-            vertices, triangles, mirrored, ranges = [], [], [], []
-            first_vertex = first = 0
-            for part in project.parts:
-                world = part.vertices @ part.matrix[:3, :3].T + part.matrix[:3, 3]
-                vertices.append(world)
-                triangles.append(part.triangles + first_vertex)
-                mirrored.append(np.full(len(part.triangles), np.linalg.det(part.matrix[:3, :3]) < 0))
-                ranges.append((first, len(part.triangles)))
-                first_vertex += len(world)
-                first += len(part.triangles)
-            mesh = meshes.build(np.concatenate(vertices), np.concatenate(triangles), np.concatenate(mirrored))
+            with np.errstate(all="ignore"):  # numbers too large to work with are refused below, not warned about
+                project = project3.read(path)
+                vertices, triangles, mirrored, ranges = [], [], [], []
+                first_vertex = first = 0
+                for part in project.parts:
+                    world = part.vertices @ part.matrix[:3, :3].T + part.matrix[:3, 3]
+                    vertices.append(world)
+                    triangles.append(part.triangles + first_vertex)
+                    mirrored.append(np.full(len(part.triangles), np.linalg.det(part.matrix[:3, :3]) < 0))
+                    ranges.append((first, len(part.triangles)))
+                    first_vertex += len(world)
+                    first += len(part.triangles)
+                mesh = meshes.build(np.concatenate(vertices), np.concatenate(triangles), np.concatenate(mirrored))
+                size = np.ptp(mesh.vertices, axis=0), mesh.areas.sum()
+            if not all(np.isfinite(value).all() for value in size):  # nothing could be shown or measured
+                raise project3.damaged(path, ValueError("the model has no finite size"))
             paint = PaintState(mesh)
-            for part, (start, count) in zip(project.parts, ranges):
-                if part.paint and max(part.paint) >= count:
-                    raise PaintError(f"The paint of {part.name} does not fit its mesh")
-                paint.load(part.paint, start)
+            try:  # the paint strings, colours and mixes of the file are only understood here
+                for part, (start, count) in zip(project.parts, ranges):
+                    if part.paint and max(part.paint) >= count:
+                        raise PaintError(f"The paint of {part.name} does not fit its mesh")
+                    paint.load(part.paint, start)
+                palette = Palette(project.colors, project.filaments, project.mixes)
+                mixing.look_up(palette.colors, palette.recipes())
+                palette.table()  # every colour and mix must have a colour to show
+            except PaintError:
+                raise
+            except project3.BROKEN as error:
+                raise project3.damaged(path, error) from error
             self.project, self.mesh, self.paint, self.ranges = project, mesh, paint, ranges
-            self.palette = Palette(project.colors, project.filaments, project.mixes)
-            mixing.look_up(self.palette.colors, self.palette.recipes())
+            self.palette = palette
             self.cameras: dict[str, views.Camera] = {}
             self.frames: OrderedDict[str, views.Frame] = OrderedDict()
             self.styles: dict[str, str] = {}
