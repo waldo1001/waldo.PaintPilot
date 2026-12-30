@@ -20,11 +20,13 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from . import check, folders, library, packing, printers, slicer, strip, views_of_spots
+from .errors import Needs
 from .session import PaintError, Session
 from .view import Camera
 
 STATIC = Path(__file__).parent / "static"
 LOCAL = {"127.0.0.1", "localhost", "[::1]"}
+NEEDED = {"PrusaSlicer 3.0": "prusaslicer", "Claude Code": "claude", "Data folder": "folder"}  # the rows of check, for the page
 
 
 class OnlyLocal:
@@ -120,10 +122,17 @@ def project_of(path: str, setup: dict | None) -> tuple[str | None, bool]:
         raise PaintError(f"{path} does not exist")
     if not os.path.getsize(path):
         raise PaintError(f"{path} is empty. In Dropbox: make the file available offline first.")
+    if not slicer.available():
+        raise Needs("prusaslicer", slicer.missing())
     if setup is None:
         return None, False
     printers.create(path, project, setup.get("printer"), setup.get("layer"), setup.get("filament"))
     return project, True
+
+
+def refused(error: Exception) -> JSONResponse:
+    needs = {"needs": error.what} if isinstance(error, Needs) else {}
+    return JSONResponse({"error": str(error) or type(error).__name__, **needs}, 400)
 
 
 class PrintCheck:
@@ -334,13 +343,13 @@ def build(session: Session, chat=None, keeper=None) -> Starlette:
         try:
             return JSONResponse(await run_in_threadpool(operate, await request.json()))
         except (ValueError, KeyError, TypeError, OSError, MemoryError, slicer.SlicerError) as error:
-            return JSONResponse({"error": str(error) or type(error).__name__}, 400)
+            return refused(error)
 
     async def answer(work, *arguments):
         try:
             return JSONResponse(await run_in_threadpool(work, *arguments))
         except (ValueError, KeyError, TypeError, OSError, MemoryError, subprocess.SubprocessError) as error:
-            return JSONResponse({"error": str(error) or type(error).__name__}, 400)
+            return refused(error)
 
     async def get_chat(_):
         return JSONResponse(chat.state())
@@ -369,8 +378,12 @@ def build(session: Session, chat=None, keeper=None) -> Starlette:
         body = await request.json()
         return await answer(look_around, body.get("path"))
 
+    def checked() -> dict:
+        rows = check.look(chat is not None, chat.agent if chat else None)
+        return {"missing": [r["text"] for r in rows if not r["ok"]], "rows": [{**r, "what": NEEDED[r["what"]]} for r in rows]}
+
     async def post_check(_):
-        return await answer(lambda: {"missing": [row["text"] for row in check.look(chat is not None) if not row["ok"]]})
+        return await answer(checked)
 
     opening = threading.Lock()
 

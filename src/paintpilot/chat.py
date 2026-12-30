@@ -21,7 +21,7 @@ from pathlib import Path
 from PIL import Image
 
 from . import library, views_of_spots
-from .errors import PaintError
+from .errors import Needs, PaintError
 from .mcp_server import INSTRUCTIONS
 from .session import Session
 
@@ -121,7 +121,7 @@ class Claude:
     def start(self, content: list[dict], tools_at: str, model: str, conversation: str | None) -> subprocess.Popen:
         program = self.find()
         if not program:
-            raise PaintError("Claude Code is not installed. See https://code.claude.com/docs, then start 'claude' once to sign in.")
+            raise Needs("claude", "Claude Code is not installed. See https://code.claude.com/docs, then start 'claude' once to sign in.")
         servers = {"mcpServers": {"paintpilot": {"type": "http", "url": tools_at}}}
         # The rules and the address go in files: Windows allows only a short command line. They are gone when the run ends.
         told = tempfile.TemporaryDirectory(prefix="paintpilot-told-", ignore_cleanup_errors=True)

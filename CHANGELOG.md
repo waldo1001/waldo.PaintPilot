@@ -6,6 +6,10 @@ For users. The newest version is on top; the release page shows the same text.
 
 - See PaintPilot work before you install anything: a [demo in your browser](https://waldo1001.github.io/waldo.PaintPilot/), also on a phone.
   Click a sentence and a treasure chest gets painted. It plays a recorded chat: there is no AI on the page, and it sends nothing.
+- A calmer start: before a model is open there is one thing to do, and your recent projects. The side panel appears with the model.
+- A missing program is explained when you need it: opening an STL without PrusaSlicer 3.0, or sending a message without Claude Code or
+  without being signed in, opens a window that says what to do, with *Try again*. What you were doing is kept. *What does PaintPilot need?*
+  on the start screen lists both.
 
 ## 0.1.1 (2026-12-29)
 

@@ -331,16 +331,19 @@ async function refresh() {
   if (state.same) return;
   if (state.chat !== canChat) { canChat = state.chat; $('tabs').querySelector('[data-page=chat]').hidden = !canChat; turnTo(canChat ? 'chat' : 'hand'); }
   $('start').hidden = Boolean(state.project);
+  document.body.classList.toggle('empty', !state.project);  // before the model is loaded: the stage has its size by then
   if (!state.project) {
     version = null;
-    if (!askedMissing) showMissing();
-    if (!$('recent').childElementCount) $('recent').replaceChildren(...(state.recent || []).map((path) => element('button', { title: path, onclick: () => openProject(path) }, nameOf(path))));
+    if (!askedFolder) showFolderTrouble();
+    if (!$('recent').childElementCount) $('recent').replaceChildren(...(state.recent || []).slice(0, 4).map((path) => element('button', { title: path, onclick: () => openProject(path) }, nameOf(path))));
+    $('recentTitle').hidden = !$('recent').childElementCount;
     return;
   }
   palette = state.palette;
   $('file').textContent = `${nameOf(state.project.path)} | ${state.project.printer} | ${state.project.size_mm.join(' x ')} mm`;
   $('file').title = state.project.path;
-  if (state.mesh !== meshKey) { closeHand(); spots = []; pictures = []; showSpots(); review = null; showReview(); compare(false); choices.forEach(dropLayer); choices = []; shownChoices = ''; say('Loading the model...'); await loadMesh(); meshKey = state.mesh; say(''); }
+  // Another model, perhaps opened in another tab: a message that waits for Claude Code was for the old one.
+  if (state.mesh !== meshKey) { awaiting = null; if (need?.what === 'claude') dismissNeed(); closeHand(); spots = []; pictures = []; showSpots(); review = null; showReview(); compare(false); choices.forEach(dropLayer); choices = []; shownChoices = ''; say('Loading the model...'); await loadMesh(); meshKey = state.mesh; say(''); }
   await loadPaint();
   lastLog = state.log; await loadOld(lastLog); await loadChoices(state.variations);
   names = state.names; showQuick();
@@ -352,15 +355,72 @@ async function refresh() {
   version = state.version;
 }
 
-// What is not installed, said on the start screen. Asked once; it can take a moment.
-let askedMissing = false;
-async function showMissing() {
-  askedMissing = true;
+// ------------------------------------------------------------ what is needed
+
+const linked = (text) => text.split(/(https:\/\/\S*[^\s.,])/).map((part, i) => i % 2 ? element('a', { href: part, target: '_blank', rel: 'noopener' }, part) : part);
+async function check() {
   try {
-    const { missing } = await (await fetch('/api/check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).json();
-    const linked = (text) => text.split(/(https:\/\/\S*[^\s.,])/).map((part, i) => i % 2 ? element('a', { href: part, target: '_blank', rel: 'noopener' }, part) : part);
-    $('missing').replaceChildren(...missing.map((text) => element('p', {}, ...linked(text))));
-  } catch (e) { /* only a hint */ }
+    return (await (await fetch('/api/check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).json()).rows || [];
+  } catch (e) { return []; }  // only a hint
+}
+
+// Nothing gets kept when the data folder cannot be written, so that is said at once. Asked once; it can take a moment.
+let askedFolder = false;
+async function showFolderTrouble() {
+  askedFolder = true;
+  $('missing').replaceChildren(...(await check()).filter((r) => r.what === 'folder' && !r.ok).map((r) => element('p', {}, r.text)));
+}
+
+const PROGRAMS = { prusaslicer: 'PrusaSlicer 3.0', claude: 'Claude Code' };
+$('what').onclick = async () => {
+  const open = $('needList').hidden;
+  $('needList').hidden = !open;
+  $('what').setAttribute('aria-expanded', open);
+  if (!open) return;
+  const rows = (await check()).filter((r) => r.what in PROGRAMS);
+  $('needList').replaceChildren(...rows.map((r) => element('p', {}, r.ok ? element('b', { title: 'found' }, '\u2713') : $('notFound').content.cloneNode(true), ` ${PROGRAMS[r.what]}: `, ...linked(r.text))));
+  $('needList').scrollIntoView({ block: 'nearest' });
+};
+
+// A window for a missing program, at the moment it is needed. A <dialog> keeps the page behind it out of reach.
+// When he closes it, `round` goes up: what a Try again of an earlier round still brings is not shown any more.
+let need = null, round = 0, trying = null;  // trying: the round in which a Try again is running
+function showNeed(what, text, retry, file = '', byItself = false) {
+  const box = $('needBox');
+  need = { what, retry, from: box.open ? need.from : document.activeElement };
+  box.querySelectorAll('[data-need]').forEach((e) => { e.hidden = e.dataset.need !== what; });
+  $('needFile').textContent = file;
+  $('needText').replaceChildren(...linked(text));
+  $('needNote').textContent = trying === round && box.open ? $('stillMissing').content.textContent : '';
+  if (box.open) return;
+  box.showModal();
+  // By itself he may be typing: then the focus goes where no key presses anything.
+  $(byItself ? 'needTitle' : 'needAgain').focus();
+}
+function closeNeed() {
+  if (!$('needBox').open) return;
+  const from = need.from;
+  $('needBox').close();
+  from?.focus();
+}
+function dismissNeed() { round++; closeNeed(); }
+$('needAgain').onclick = async () => {
+  const mine = round;
+  if (trying === mine) return;
+  trying = mine;
+  $('needNote').textContent = '';
+  try { await need.retry(); } finally { if (trying === mine) trying = null; }
+};
+$('needCancel').onclick = dismissNeed;
+$('needHand').onclick = () => { dismissNeed(); turnTo('hand'); $('tabs').querySelector('[data-page=hand]').focus(); };
+$('needBox').oncancel = (e) => { e.preventDefault(); dismissNeed(); };  // Escape
+
+// Claude Code that is not signed in is only noticed after a message: ask when an answer to one from this page failed.
+let awaiting = null;  // { id of the answer, the message that was sent }
+async function askClaude(sent) {
+  const model = meshKey;
+  const row = (await check()).find((r) => r.what === 'claude');
+  if (row && !row.ok && model === meshKey && !$('needBox').open) showNeed('claude', row.text, () => chat(sent), '', true);
 }
 
 async function poll() {
@@ -377,8 +437,8 @@ async function operate(op, extra = {}) {
   try {
     const answer = await fetch('/api/op', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op, ...extra }) });
     const result = await answer.json();
-    say(result.error || (['match_color', 'library', 'thin_details'].includes(op) ? '' : result.note) || (result.saved ? `Saved ${result.saved}. Open it again in PrusaSlicer to see it there.` : ''));
-    return result.error ? null : result;
+    say(result.needs ? '' : result.error || (['match_color', 'library', 'thin_details'].includes(op) ? '' : result.note) || (result.saved ? `Saved ${result.saved}. Open it again in PrusaSlicer to see it there.` : ''));
+    return result.error && !result.needs ? null : result;
   } catch (e) { say('No connection with PaintPilot'); } finally { busy = false; }
 }
 
@@ -477,10 +537,19 @@ function turnTo(name) {
 }
 $('tabs').onclick = (e) => { if (e.target.dataset.page) turnTo(e.target.dataset.page); };
 
-async function chat(body) {
+// `done` clears what was sent, also when it only goes through at a later Try again.
+async function chat(body, done) {
+  const mine = round, model = meshKey;
   try {
     const result = await (await fetch('/api/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
+    if (result.needs) {
+      say('');
+      if (mine === round && model === meshKey) showNeed(result.needs, result.error, () => chat(body, done));
+      return false;
+    }
+    if (trying === mine) closeNeed();
     say(result.error || '');
+    if (result.sent) { awaiting = { id: result.sent + 1, body }; done?.(); }
     await refreshChat();
     return !result.error;
   } catch (e) { say('No connection with PaintPilot'); return false; }
@@ -493,6 +562,11 @@ async function refreshChat() {
   const state = await (await fetch('/api/chat')).json();
   if (state.version === chatVersion) return;
   chatVersion = state.version;
+  const answer = awaiting && state.messages.find((m) => m.id === awaiting.id);
+  if (answer && answer.state !== 'working') {
+    if (answer.state === 'failed') askClaude(awaiting.body);
+    awaiting = null;
+  }
   const told = (ms) => ms.map((m) => `${m.id}${m.back}`).join();
   if (told(talked) !== told(state.messages)) { talked = state.messages; if (comparing) { showMoments(); loadOld(lastLog); } }
   const list = $('talk'), low = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
@@ -547,18 +621,24 @@ async function addPictures(files) {
   }
   showSpots(); $('text').focus();
 }
-document.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes('Files')) { e.preventDefault(); document.body.classList.add('drop'); } });
+// While the window is open files are ignored, and still kept from the browser, which would open them.
+document.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes('Files')) { e.preventDefault(); if (!$('needBox').open) document.body.classList.add('drop'); } });
 document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('drop'); });
-document.addEventListener('drop', (e) => { if (e.dataTransfer?.files.length) { e.preventDefault(); document.body.classList.remove('drop'); if (canChat) addPictures(e.dataTransfer.files); } });
-document.addEventListener('paste', (e) => { if (canChat && e.clipboardData?.files.length) { e.preventDefault(); addPictures(e.clipboardData.files); } });
+document.addEventListener('drop', (e) => { if (e.dataTransfer?.files.length) { e.preventDefault(); document.body.classList.remove('drop'); if (canChat && !$('needBox').open) addPictures(e.dataTransfer.files); } });
+document.addEventListener('paste', (e) => { if (canChat && e.clipboardData?.files.length) { e.preventDefault(); if (!$('needBox').open) addPictures(e.clipboardData.files); } });
 $('attach').onclick = () => $('files').click();
 $('files').onchange = () => { addPictures([...$('files').files]); $('files').value = ''; };
 
 async function send() {
-  const text = $('text').value;
-  if (await chat({ do: 'send', text, pictures, model: $('model').value, camera: cameraData(), spots: spots.map(({ pin, ...s }) => s) })) {
-    $('text').value = ''; spots = []; pictures = []; showSpots(); $('talk').scrollTop = $('talk').scrollHeight;
-  }
+  const sent = { spots: [...spots], pictures: [...pictures] };
+  const body = { do: 'send', text: $('text').value, pictures: sent.pictures, model: $('model').value, camera: cameraData(), spots: spots.map(({ pin, ...s }) => s) };
+  await chat(body, () => {
+    // Only what was sent: he can have gone on meanwhile, after closing the window.
+    if ($('text').value === body.text) $('text').value = '';
+    spots = spots.filter((s) => !sent.spots.includes(s));
+    for (const p of sent.pictures) if (pictures.includes(p)) pictures.splice(pictures.indexOf(p), 1);
+    showSpots(); $('talk').scrollTop = $('talk').scrollHeight;
+  });
 }
 $('send').onclick = send;
 $('stop').onclick = () => chat({ do: 'stop' });
@@ -568,9 +648,14 @@ $('text').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComp
 
 let sure = false;
 async function openProject(path, setup) {
+  const mine = round;
   const asked = operate('open', { path, leave: sure, setup });
   say(setup ? 'Making a project for this model...' : 'Opening...');
   const done = await asked;
+  if (mine !== round && (done?.needs || done?.choose_printer)) return say('');  // he closed the window meanwhile
+  if (done?.needs) return showNeed(done.needs, done.error, () => openProject(path, setup), nameOf(path));
+  if (done === undefined) return;  // another operation was busy, or no connection: the window stays
+  if (trying === mine) closeNeed();
   if (done && done.choose_printer) { say(''); return askPrinter(done.choose_printer, done); }
   if (done) { sure = false; say(done.made ? `The paint goes into ${nameOf(done.path)}, beside your model file. The model file itself does not change.` : ''); }
 }

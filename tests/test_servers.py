@@ -10,7 +10,8 @@ from conftest import cube, write_project3
 from PIL import Image
 from starlette.testclient import TestClient
 
-from paintpilot import project3, web
+from paintpilot import chat as chats
+from paintpilot import printers, project3, slicer, web
 from paintpilot.session import Session
 
 BRIEF_TOOLS = {
@@ -134,3 +135,54 @@ def test_two_servers_get_two_ports():
     assert second.getsockname()[1] != first.getsockname()[1]
     first.close()
     second.close()
+
+
+def bare(session=None, chat=None):
+    """The page of a server, with or without a model and a chat."""
+    return TestClient(web.build(session or Session(), chat), base_url="http://127.0.0.1:8737")
+
+
+def test_an_stl_says_what_it_needs(tmp_path, monkeypatch):
+    monkeypatch.setattr(slicer, "available", lambda: False)
+    monkeypatch.setattr(printers, "options", lambda *a: pytest.fail("the printer is asked before PrusaSlicer is looked for"))
+    folder = tmp_path / "models"
+    folder.mkdir()
+    (folder / "a.stl").write_text("solid a", encoding="utf-8")
+    answer = bare().post("/api/op", json={"op": "open", "path": str(folder / "a.stl")})
+    assert answer.status_code == 400
+    assert answer.json() == {"error": slicer.missing(), "needs": "prusaslicer"}
+    assert [p.name for p in folder.iterdir()] == ["a.stl"]
+
+
+def test_an_stl_with_a_project_beside_it_needs_nothing(tmp_path, monkeypatch):
+    monkeypatch.setattr(slicer, "available", lambda: False)
+    (tmp_path / "a.stl").write_text("solid a", encoding="utf-8")
+    write_project3(tmp_path / "a-painted.3mf", [cube(cells=2)])
+    answer = bare().post("/api/op", json={"op": "open", "path": str(tmp_path / "a.stl")})
+    assert answer.status_code == 200 and "needs" not in answer.json()
+
+
+def test_a_message_says_what_it_needs(tmp_path):
+    session = Session()
+    session.open(write_project3(tmp_path / "a.3mf", [cube(cells=2)]))
+    talk = chats.Chat(session, chats.Claude(str(tmp_path / "nowhere" / "claude")))
+    talk.tools_at = "http://127.0.0.1:8737/mcp"
+    with bare(session, talk) as client:
+        before = session.paint.states.copy(), session.operations
+        answer = client.post("/api/chat", json={"do": "send", "text": "make it red", "camera": CAMERA})
+        assert answer.status_code == 400 and answer.json()["needs"] == "claude"
+        assert answer.json()["error"].startswith("Claude Code is not installed.")
+        assert client.get("/api/chat").json()["messages"] == []
+        assert np.array_equal(session.paint.states, before[0]) and session.operations == before[1]
+
+
+def test_other_errors_need_nothing(tmp_path):
+    session = Session()
+    talk = chats.Chat(session, chats.Claude(str(tmp_path / "claude")))
+    (tmp_path / "broken.3mf").write_text("not a zip", encoding="utf-8")
+    with bare(session, talk) as client:
+        damaged = client.post("/api/op", json={"op": "open", "path": str(tmp_path / "broken.3mf")})
+        assert damaged.status_code == 400 and "needs" not in damaged.json()
+        session.open(write_project3(tmp_path / "a.3mf", [cube(cells=2)]))
+        empty = client.post("/api/chat", json={"do": "send", "text": "  "})
+        assert empty.status_code == 400 and "needs" not in empty.json()
