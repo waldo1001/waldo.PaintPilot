@@ -82,7 +82,7 @@
   .line { display:flex; gap:8px; align-items:center; margin-top:6px; } .spool span:not(.chip) { flex:1; overflow-wrap:anywhere; } .spool select { max-width:96px; }
   input[type=text] { flex:1; min-width:0; background:#17191d; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font:inherit; }
   #print p { margin:8px 0; } #print .big { font-size:22px; margin-bottom:0; } table { width:100%; border-collapse:collapse; } th { text-align:left; font-weight:400; color:var(--soft); } td, th { padding:4px 0; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums; }
-  #needBox { width:min(420px,90%); background:#20242a; color:var(--text); border:0; padding:18px; border-radius:12px; box-shadow:0 8px 40px #0006; } #needBox[open] { display:grid; gap:10px; } #needBox::backdrop { background:#0007; }
+  #needBox { width:min(420px,90%); background:#20242a; color:var(--text); border:0; padding:18px; border-radius:12px; box-shadow:0 8px 40px #0006; } #needBox[open] { display:grid; gap:10px; } #needBox::backdrop { background:#0007; } #needTitle:focus { outline:none; }
   #needBox p { margin:0; color:#aab2bd; overflow-wrap:anywhere; } #needBox p:empty { display:none; } #needBox a { color:#93c5fd; } #needAgain { background:var(--on); color:#1b1206; border-color:var(--on); font-weight:600; }
   .side { position:absolute; bottom:52px; margin:0 20px; padding:3px 10px; border-radius:6px; background:#20242ae6; font-weight:600; }
 </style>
@@ -154,7 +154,7 @@
   </div>
 </aside>
 <dialog id="needBox" aria-labelledby="needTitle">
-  <h1 id="needTitle"><span data-need="prusaslicer">This model needs PrusaSlicer 3.0</span><span data-need="claude">The chat needs Claude Code</span></h1>
+  <h1 id="needTitle" tabindex="-1"><span data-need="prusaslicer">This model needs PrusaSlicer 3.0</span><span data-need="claude">The chat needs Claude Code</span></h1>
   <p data-need="prusaslicer">PaintPilot uses it to turn <b id="needFile"></b> into a project that can hold paint. It is free. Your own PrusaSlicer 2 can stay.</p>
   <p data-need="claude">It is the AI that paints, a program by Anthropic that runs on your computer with your own account. Your message is kept.</p>
   <p id="needText"></p>
