@@ -74,3 +74,23 @@ jobs:
       - name: PrusaSlicer is found, so that nothing is skipped
         run: uv run python -c "from paintpilot import slicer; print(slicer.find()); assert slicer.available()"
       - run: uv run pytest -v -rs --durations=10 tests/test_slicer.py tests/test_printers.py tests/test_mixing.py
+
+  # On Linux PrusaSlicer 3.0 is a Flatpak from Flathub beta. The commands are those of the README.
+  flatpak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Get PrusaSlicer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak remote-add --user --if-not-exists flathub-beta https://dl.flathub.org/beta-repo/flathub-beta.flatpakrepo
+          flatpak install --user -y --noninteractive flathub-beta com.prusa3d.PrusaSlicer//beta
+      - run: uv sync --locked
+      - name: PrusaSlicer is found, so that nothing is skipped
+        run: uv run python -c "from paintpilot import slicer; print(slicer.find()); assert slicer.available()"
+      - run: uv run pytest -v -rs --durations=10 tests/test_slicer.py tests/test_printers.py tests/test_mixing.py
