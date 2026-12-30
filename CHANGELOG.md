@@ -4,6 +4,8 @@ For users. The newest version is on top; the release page shows the same text.
 
 ## Unreleased
 
+## 0.2.0 (2026-12-30)
+
 - Try PaintPilot without a model of your own: *Try it with a treasure chest* on the start screen opens a chest with three sentences to
   click. With Claude Code they are really painted, on your own account; without it you see recorded answers, marked as recorded. The
   example cannot be printed. It needs neither PrusaSlicer nor Claude Code.
@@ -13,6 +15,10 @@ For users. The newest version is on top; the release page shows the same text.
 - A missing program is explained when you need it: opening an STL without PrusaSlicer 3.0, or sending a message without Claude Code or
   without being signed in, opens a window that says what to do, with *Try again*. What you were doing is kept. *What does PaintPilot need?*
   on the start screen lists both.
+
+Not tested yet: the demo on a real phone, Safari and Firefox, the new screens in a browser on Windows and Linux, and a Claude Code that is
+really signed out. The automatic tests run on macOS, Windows and Linux. A real print, and use on
+a real Windows or Linux computer, are still not tested either.
 
 ## 0.1.1 (2026-12-29)
 

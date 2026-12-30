@@ -1,6 +1,6 @@
 [project]
 name = "paintpilot"
-version = "0.1.1"
+version = "0.2.0"
 description = "Point and paint tools for PrusaSlicer 3.0 projects, driven by an AI over MCP or by hand"
 readme = "README.md"
 authors = [
