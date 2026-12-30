@@ -4,6 +4,9 @@ For users. The newest version is on top; the release page shows the same text.
 
 ## Unreleased
 
+- See PaintPilot work before you install anything: a [demo in your browser](https://waldo1001.github.io/waldo.PaintPilot/), also on a phone.
+  Click a sentence and a treasure chest gets painted. It plays a recorded chat: there is no AI on the page, and it sends nothing.
+
 ## 0.1.1 (2026-12-29)
 
 - Windows: `PaintPilot.bat` starts PaintPilot with a double-click, and installs uv first when that is missing, after asking. Download it below, under *Assets*.

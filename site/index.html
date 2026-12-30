@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PaintPilot</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: dark; --bg:#17191d; --panel:#20242a; --line:#343a43; --text:#e8eaed; --soft:#9aa3af; --on:#ff8a1f; }
+  * { box-sizing: border-box; }
+  body { margin:0; height:100vh; height:100dvh; display:grid; grid-template-columns:minmax(0,1fr) 380px; grid-template-rows:minmax(0,1fr); background:var(--bg); color:var(--text); font:13px/1.45 system-ui, sans-serif; }
+  #stage { position:relative; min-width:0; min-height:0; overflow:hidden; background:#eceef1; }
+  canvas { display:block; position:absolute; inset:0; touch-action:none; }
+  aside { background:var(--panel); border-left:1px solid var(--line); display:flex; flex-direction:column; min-height:0; min-width:0; }
+  header { padding:12px 14px; border-bottom:1px solid var(--line); } h1 { font-size:15px; margin:0 0 4px; } header p { margin:0; color:var(--soft); }
+  #talk { flex:1; overflow:auto; display:flex; flex-direction:column; gap:10px; padding:14px; }
+  .said { max-width:88%; padding:8px 11px; border-radius:12px; white-space:pre-wrap; overflow-wrap:anywhere; font-size:14px; flex:none; }
+  .said.you { align-self:flex-end; background:#38404b; } .said.paintpilot { align-self:flex-start; background:#292e36; }
+  .said small { display:block; margin-top:4px; color:var(--soft); }
+  button, .button { background:#2b3038; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:7px 11px; font:inherit; cursor:pointer; text-decoration:none; }
+  button.said { font:14px/1.45 system-ui, sans-serif; text-align:left; border:1px solid transparent; border-radius:12px; }
+  button.said:hover, button:hover, .button:hover { border-color:var(--soft); }
+  button:focus-visible, a:focus-visible, summary:focus-visible { outline:2px solid var(--on); outline-offset:1px; }
+  button.said.next { border-color:var(--on); }
+  .main { background:var(--on); color:#1b1206; border-color:var(--on); font-weight:600; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; flex:none; }
+  .code { display:inline-block; width:12px; height:12px; border-radius:3px; border:1px solid #0008; vertical-align:-1px; margin-right:3px; }
+  .working::before { content:""; display:inline-block; width:9px; height:9px; margin-right:7px; border-radius:50%; background:var(--on); animation:beat 1.1s infinite alternate; }
+  @keyframes beat { from { opacity:.25 } } @media (prefers-reduced-motion:reduce) { .working::before { animation:none } }
+  footer { padding:8px 14px; border-top:1px solid var(--line); color:var(--soft); } footer pre { white-space:pre-wrap; margin:8px 0 0; font-size:11px; max-height:30vh; overflow:auto; }
+  #turn { position:absolute; left:50%; bottom:12px; transform:translateX(-50%); background:#000b; color:#fff; padding:6px 10px; border-radius:6px; white-space:nowrap; pointer-events:none; z-index:1; }
+  #no3d { position:absolute; inset:0; display:grid; place-content:center; text-align:center; padding:20px; color:#374151; font-size:15px; } #no3d a { color:#1d4ed8; }
+  [hidden] { display:none !important; }
+  @media (max-width:799px) {
+    body { display:block; height:auto; }
+    /* The model stays on top while the page scrolls. */
+    #stage { position:sticky; top:0; height:50vh; height:50svh; z-index:1; border-bottom:1px solid var(--line); }
+    aside { border-left:0; min-height:50vh; min-height:50svh; }
+    #talk { overflow:visible; }
+  }
+</style>
+<main id="stage">
+  <div id="turn" hidden>Drag to turn it around</div>
+  <div id="no3d" hidden><span>Your browser cannot show 3D. <a href="https://github.com/waldo1001/waldo.PaintPilot#readme">See the picture on GitHub.</a></span></div>
+</main>
+<aside>
+  <header><h1>PaintPilot</h1><p>Paint a 3D model for multicolour printing by saying what you want.</p></header>
+  <section id="talk" aria-live="polite"></section>
+  <footer><details id="made"><summary>Made with three.js</summary><pre id="licence"></pre></details></footer>
+</aside>
+<script type="importmap">{"imports":{"three":"./three/three.module.js"}}</script>
+<script type="module" src="./demo.js"></script>
+</html>

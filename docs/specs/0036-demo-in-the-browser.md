@@ -1,7 +1,7 @@
 ---
 issue: 36
 title: See PaintPilot work in the browser, before installing anything
-status: approved
+status: built
 approved: 2026-12-29, by waldo in the chat with Claude: "yes, approve all three, update #31 and merge"
 depends: []
 ---
@@ -141,8 +141,18 @@ Proposed by Claude, approved by waldo in the chat on 2026-12-29:
 
 ## 10. Left for the maintainer
 
-- Switch on GitHub Pages: *Settings*, *Pages*, *Source*: *GitHub Actions*.
-- Run the recording, or agree that it runs on his Claude account.
-- Send the link to one maker without explanation, and ask what he thinks it does.
+- Switch on GitHub Pages: *Settings*, *Pages*, *Source*: *GitHub Actions*. Done: switched on by waldo on 2026-12-30.
+- Run the recording, or agree that it runs on his Claude account. Agreed by waldo on 2026-12-30 in the chat with Claude; recorded that day.
+- Send the link to one maker without explanation, and ask what he thinks it does. Still open.
 
 ## 11. Built
+
+As written, with these notes.
+
+- `test_every_step_paints_something` compares the colour seen on each triangle, not the palette numbers: step 3 changed only the filaments in toolheads 2 and 3.
+- `triangles` in `chest.json` covers only the numbers of the corners of each triangle. Where the corners are is guarded by fixed limits for each of the 22 bodies
+  in `test_the_recording_fits`. Whoever changes the chest records again and updates those numbers.
+- Added beyond this spec: `--claude` and `--out` of `record_example.py`, three tests of that tool, and after a step the keyboard is on the next button.
+- The recording: Claude Code with Sonnet on 2026-12-30, 19, 9 and 9 seconds. Step 1 also made the rivets gold, and the knob of the lock stays gold in step 2;
+  the answers say so.
+- Not tested: `pages.yml` on GitHub, a real phone, Safari, Firefox, and the page on Windows and Linux.

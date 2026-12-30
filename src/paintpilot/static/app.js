@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from '/static/three/OrbitControls.js';
+import { colorTable, unpack } from '/static/scene.js';
 
 const $ = (id) => document.getElementById(id);
 const stage = $('stage');
@@ -29,6 +30,8 @@ const material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShadin
 let body = null, pieces = null, drawn = false;
 const outline = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#ff00ff', depthTest: false }));
 outline.renderOrder = 9; outline.frustumCulled = false; scene.add(outline);
+
+const nowColors = () => colorTable(palette.map((p) => [p.id, p.color]));
 
 function draw() {
   if (drawn) return;
@@ -81,14 +84,6 @@ function cameraData() {
   };
 }
 
-function colorTable(colors = palette.map((p) => [p.id, p.color])) {
-  const table = new Uint8Array(256 * 3);
-  const put = (i, c) => table.set([c.r, c.g, c.b].map((v) => Math.round(v * 255)), i * 3);
-  put(0, new THREE.Color('#969aa0'));
-  for (const [id, c] of colors) put(+id, new THREE.Color(c));
-  return table;
-}
-
 async function loadMesh() {
   const data = await (await fetch('/api/mesh')).arrayBuffer();
   const [nv, nt] = new Uint32Array(data, 0, 2);
@@ -107,35 +102,11 @@ async function loadMesh() {
   look(-30, 20, box.getCenter(new THREE.Vector3()).toArray(), 0.8 * Math.min(stage.clientHeight, stage.clientWidth) / Math.max(size.length() * 0.75, 1));
 }
 
-// Colours of the whole triangles go into rgba; split triangles come back as a mesh of their own.
-function unpack(data, table, rgba) {
-  const [, nt, nl] = new Uint32Array(data, 0, 4);
-  const states = new Int16Array(data, 16, nt);
-  const at = 16 + Math.ceil(nt * 2 / 4) * 4;
-  const write = (out, i, s) => {
-    for (let k = 0; k < 3; k++) {
-      const o = i * 12 + k * 4;
-      if (s < 0) { out[o + 3] = 0; continue; }
-      out[o] = table[s * 3]; out[o + 1] = table[s * 3 + 1]; out[o + 2] = table[s * 3 + 2]; out[o + 3] = 255;
-    }
-  };
-  for (let i = 0; i < nt; i++) write(rgba, i, states[i]);
-  if (!nl) return null;
-  const geometry = new THREE.BufferGeometry(), colors = new Uint8Array(nl * 12);
-  const ls = new Int16Array(data.slice(at + nl * 36));
-  for (let i = 0; i < nl; i++) write(colors, i, ls[i]);
-  geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(data.slice(at, at + nl * 36)), 3));
-  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 4, true));
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.frustumCulled = false;
-  return mesh;
-}
-
 async function loadPaint() {
   const data = await (await fetch('/api/paint')).arrayBuffer();
   const color = body.geometry.attributes.color;
   if (pieces) { scene.remove(pieces); pieces.geometry.dispose(); }
-  pieces = unpack(data, colorTable(), color.array);
+  pieces = unpack(data, nowColors(), color.array, material);
   color.needsUpdate = true;
   if (pieces) scene.add(pieces);
   draw();
@@ -152,7 +123,7 @@ const showLayer = (before) => show(before ? old : null);
 
 function makeLayer(data, colors) {
   const rgba = new Uint8Array(body.geometry.attributes.color.array.length);
-  const parts = unpack(data, colorTable(Object.entries(colors)), rgba);
+  const parts = unpack(data, colorTable(Object.entries(colors)), rgba, material);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', body.geometry.attributes.position);
   geometry.setAttribute('color', new THREE.BufferAttribute(rgba, 4, true));

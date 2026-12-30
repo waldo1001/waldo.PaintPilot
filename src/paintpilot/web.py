@@ -11,7 +11,6 @@ import tempfile
 import threading
 from pathlib import Path
 
-import numpy as np
 import uvicorn
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
@@ -20,7 +19,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import check, folders, library, printers, slicer, strip, views_of_spots
+from . import check, folders, library, packing, printers, slicer, strip, views_of_spots
 from .session import PaintError, Session
 from .view import Camera
 
@@ -200,14 +199,10 @@ def build(session: Session, chat=None, keeper=None) -> Starlette:
     def mesh_bytes() -> bytes:
         with session.lock:
             session._need_project()
-            head = np.array([len(session.mesh.vertices), len(session.mesh.triangles)], "<u4")
-            return b"".join([head.tobytes(), session.mesh.vertices.astype("<f4").tobytes(), session.mesh.triangles.astype("<u4").tobytes()])
+            return packing.mesh_bytes(session.mesh)
 
     def packed(states, leaves) -> bytes:
-        head = np.array([session.version, len(states), len(leaves.root), 0], "<u4")
-        pad = b"\0" * (-2 * len(states) % 4)
-        return b"".join([head.tobytes(), states.astype("<i2").tobytes(), pad,
-                         leaves.corners.astype("<f4").tobytes(), leaves.state.astype("<i2").tobytes()])
+        return packing.paint_bytes(session.version, states, leaves)
 
     def paint_bytes() -> bytes:
         with session.lock:

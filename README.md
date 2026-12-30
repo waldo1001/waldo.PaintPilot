@@ -12,6 +12,8 @@ virtual extruders, two or three filaments in alternating layers).
 
 *One sentence, 32 seconds. The answer also says which filaments would come closer to what was asked.*
 
+**[See it work in your browser](https://waldo1001.github.io/waldo.PaintPilot/)**, nothing to install.
+
 **This is a preview.** It works with **PrusaSlicer 3.0.0-beta1**. It was made and used on macOS; on Windows and Linux only the automatic tests ran,
 and nobody has used it there yet. It slices, but **nothing was printed with it yet**.
 [What was tested](docs/TESTED.md) is honest about the rest.
@@ -169,6 +171,8 @@ Hand strokes and AI strokes share one undo history.
 | [chat.py](src/paintpilot/chat.py), [views_of_spots.py](src/paintpilot/views_of_spots.py) | the chat beside the model, and what the agent sees of a marked spot |
 | [leftovers.py](src/paintpilot/leftovers.py), [aftercare.py](src/paintpilot/aftercare.py) | the check after a message, variations, names |
 | [memory.py](src/paintpilot/memory.py), [library.py](src/paintpilot/library.py) | what is kept per project; your filaments and looks |
+| [example.py](src/paintpilot/example.py), [site](site/index.html) | the treasure chest made by code, and the demo page that plays a recorded chat on it |
+| [packing.py](src/paintpilot/packing.py), [scene.js](src/paintpilot/static/scene.js) | the paint as bytes, and how the page draws them |
 | [folders.py](src/paintpilot/folders.py) | what the file window of the page shows |
 | [printers.py](src/paintpilot/printers.py) | the printers PrusaSlicer knows, and the choice for a new project |
 | [strip.py](src/paintpilot/strip.py) | the colour test |

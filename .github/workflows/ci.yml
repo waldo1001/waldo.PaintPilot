@@ -26,6 +26,8 @@ jobs:
       - run: uv run ruff check .
       - run: uv run python tools/check_text.py
       - run: uv run python tools/check_specs.py
+      - name: The demo page can be built
+        run: uv run python tools/build_site.py "$RUNNER_TEMP/site"
       - name: The title says what kind of change this is
         if: github.event_name == 'pull_request'
         env:
