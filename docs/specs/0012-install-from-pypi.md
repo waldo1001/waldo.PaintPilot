@@ -107,6 +107,7 @@ In `tests/test_tools.py`:
 Proposed by Claude, for the maintainer to approve with the spec:
 
 - PyPI before GitHub in the workflow, so that the page never shows a command that does not work.
+- PyPI and not npm: npm is for JavaScript, and PaintPilot is Python. A package there could only be a shell that fetches the Python one from somewhere else, and the user would need Node.js besides uv.
 - No try on the test site of PyPI: that needs a second account.
 
 **Untried:** the whole job, until the first release with it.

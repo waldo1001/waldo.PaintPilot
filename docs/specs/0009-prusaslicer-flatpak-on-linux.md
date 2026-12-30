@@ -1,8 +1,8 @@
 ---
 issue: 9
 title: PaintPilot works with the Flatpak of PrusaSlicer 3.0 on Linux
-status: draft
-approved:
+status: approved
+approved: 2026-12-30, by waldo in the chat with Claude, who asked "Approve spec 0009?": "Approve"
 depends: []
 ---
 
@@ -127,7 +127,7 @@ The workflow *PrusaSlicer* on the pull request: all three systems green, with no
 
 ## 9. Decisions
 
-Proposed by Claude, for the maintainer to approve with the spec:
+Proposed by Claude, approved with the spec:
 
 - Folders are shared per run, not with `flatpak override`, so that nothing on the user's computer changes for good.
 - The runs get no network: they do not need it.

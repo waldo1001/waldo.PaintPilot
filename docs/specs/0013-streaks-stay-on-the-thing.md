@@ -1,8 +1,8 @@
 ---
 issue: 13
 title: Streaks that leave other things of the same colour alone
-status: draft
-approved:
+status: approved
+approved: 2026-12-30, by waldo in the chat with Claude, who asked "Approve spec 0013?": "Approve"
 depends: []
 ---
 
@@ -98,7 +98,7 @@ How often the AI names the thing is not measured without the maintainer's yes, b
 - Without a named thing it paints and warns, and does not refuse: waldo in the chat with Claude, 2026-12-30: "If we can undo - then Paint, then warn".
 - The warning goes to the AI, not to the page: that was the choice as it was put to him.
 
-Proposed by Claude, for the maintainer to approve with the spec:
+Proposed by Claude, approved with the spec:
 
 - The default detail becomes `medium`, because `coarse` melts things together.
 - D7 stays: streaks only when asked.

@@ -1,8 +1,8 @@
 ---
 issue: 31
 title: PaintPilot helps to set up Claude Code
-status: draft
-approved:
+status: approved
+approved: 2026-12-30, by waldo in the chat with Claude, who asked "Approve spec 0031?": "Approve"
 depends: [38]
 ---
 
@@ -121,9 +121,9 @@ On a Mac once for real with an empty `CLAUDE_CONFIG_DIR`: the terminal opens and
 - A button opens a terminal with `claude auth login`: waldo in the chat with Claude, 2026-12-30: "Button opens a terminal (Recommended)". The list says `not signed in`: part of the same question.
 - The window opens at the first message and not at the start: waldo in the chat, 2026-12-29, together with spec 0038.
 - D4 stays: the user's own Claude Code, no keys.
-- Postponed by waldo on 2026-12-30, in a comment on the issue: PaintPilot stays free, and requests from users are the reason to pick this up. That also ends the open question whether a paid PaintPilot may use this sign-in.
+- Postponed by waldo on 2026-12-30, in a comment on the issue, and picked up again by him the same day with the approval. PaintPilot stays free, which ends the open question whether a paid PaintPilot may use this sign-in.
 
-Proposed by Claude, for the maintainer to approve with the spec:
+Proposed by Claude, approved with the spec:
 
 - PaintPilot shows the install command and does not run it, so that nothing is installed behind the user's back.
 - The steps come in the window of spec 0038, not in a second one.
