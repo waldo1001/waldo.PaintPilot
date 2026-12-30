@@ -4,6 +4,7 @@ For users. The newest version is on top; the release page shows the same text.
 
 ## Unreleased
 
+- Streaks stay on the thing you asked for: the AI can name it, and is told when streaks reached other things of the same colour.
 - Linux: PaintPilot finds the Flatpak of PrusaSlicer 3.0 and uses it for STL files, mixes and the print check.
 - PaintPilot is on PyPI too: to start it you only type `uvx paintpilot app`, and `uvx paintpilot@latest app` gets a newer version later.
 - A project file with unexpected content now says that it is damaged and asks whether there is a copy, instead of giving a server error

@@ -289,7 +289,7 @@ class PartTools:
 
     def streak(
         self, colors: list[int], shares: list[float], only_over: list[int], width=1.5, length=15.0, place="anywhere",
-        parts: list[int] | None = None, detail="coarse", ground: int | None = None, variant=1, preview=False, view=None,
+        parts: list[int] | None = None, things: list[str] | None = None, detail="medium", ground: int | None = None, variant=1, preview=False, view=None,
     ) -> dict:
         """Ragged streaks along the relief, such as the folds of a coat or the barbs of a feather."""
         with self.lock:
@@ -308,9 +308,17 @@ class PartTools:
                 raise PaintError("place is anywhere, hollows or ridges")
             over = self._over(only_over)
             inside = (self.paint.states < 0) | over[np.maximum(self.paint.states, 0)]
-            if parts:
-                labels = self._parts(detail)
-                inside &= np.isin(labels, self._known(labels, parts, detail))
+            if parts or things:
+                wanted = np.zeros(len(inside), np.bool_)
+                for thing in things or []:
+                    name = " ".join(thing.lower().split())[:40]  # as name_thing keeps it
+                    if name not in self.names:
+                        raise PaintError(f'There is nothing called "{name}". Known: {", ".join(sorted(self.names)) or "none yet"}. Use parts, or name it with name_thing first.')
+                    wanted |= self._inside(self.names[name])[0]
+                if parts:
+                    labels = self._parts(detail)
+                    wanted |= np.isin(labels, self._known(labels, parts, detail))
+                inside &= wanted
             if not inside.any():
                 raise PaintError("None of that surface has a colour of only_over")
             found = grain.plan(self.mesh, inside, shares, width, length, place, variant)
@@ -320,7 +328,33 @@ class PartTools:
             result = self._finish(f"{STREAKS} in {len(colors)} colours", -1, changes, preview, view)
             total = float(self.mesh.areas[inside].sum())
             result["shares"] = {c: round(float(self.mesh.areas[found == i].sum()) / total, 3) for i, c in enumerate(colors)}
+            # Nothing named: say what was reached. Not when nothing changed, or "undo" would take back something else.
+            if not (parts or things) and ("operation" in result or "preview" in result):
+                # A split triangle of another colour is inside, but the fill leaves it alone: only what was changed counts.
+                streaked = np.zeros(len(inside), np.bool_)
+                for change in changes[: len(colors)]:
+                    streaked[change.triangles] = True
+                result.update(self._reached(streaked))
             return result
+
+    def _reached(self, streaked: np.ndarray) -> dict:
+        """The parts that have streaks, when there is more than one: the largest twelve, and a warning."""
+        labels = self._parts("medium")
+        size = np.bincount(labels, weights=self.mesh.areas)
+        held = np.bincount(labels, weights=self.mesh.areas * streaked, minlength=len(size))
+        hit = np.flatnonzero(held > 0)
+        if len(hit) < 2:
+            return {}
+        rows = [{"part": int(p), "mm2": round(float(held[p]), 1)} for p in hit[np.argsort(-held[hit], kind="stable")][:12]]
+        for name in sorted(self.names):
+            thing = np.bincount(labels, weights=self.mesh.areas * self._inside(self.names[name])[0], minlength=len(size))
+            for row in rows:
+                if thing[row["part"]] > 0.5 * size[row["part"]]:
+                    row.setdefault("thing", name)
+        return {"reached": rows, "warning": (
+            f'These streaks cover everything in that colour, on {len(hit)} parts. "reached" lists the largest, by the numbers of show_parts '
+            "with detail medium. Look at all sides with look_around. If anything has streaks that the user did not ask for: undo, then call "
+            "streak again with things or parts.")}
 
     def _made_streaks(self) -> np.ndarray:
         """Triangles in and right beside streaks made here, unless they were painted over later."""
