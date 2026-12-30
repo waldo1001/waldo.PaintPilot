@@ -17,7 +17,8 @@ Choices that hold until the maintainer changes them. A new one gets the next num
 | D11 | Licence MIT. Public on GitHub (2026-12-29) | Simple, and it fits the libraries |
 | D12 | Behaviour changes need an approved spec. The number of a spec is the number of its issue | No second numbering to keep in step |
 | D13 | Agents of the maintainer may merge an approved spec or a fix after a LAND verdict and green CI. Pull requests by others wait for the maintainer (2026-12-29) | Work goes on while he is away |
-| D14 | Releases are GitHub releases, marked as preview until PrusaSlicer 3.0 is final. PyPI later | It needs an account of the maintainer |
+| D14 | Releases are GitHub releases, marked as preview until PrusaSlicer 3.0 is final. PyPI later. **PyPI: see D18** | It needs an account of the maintainer |
 | D15 | CI runs on GitHub's machines only, never on a runner of the maintainer | In a public repository anybody can send code to CI |
 | D16 | PaintPilot may also support Bambu Studio and OrcaSlicer (2026-12-29, waldo in the chat with Claude: "yes, drop D10"). Replaces D10 | Far more people print in colour with those, and they store paint nearly the same way |
 | D17 | The demo is a static page on GitHub Pages with a recording: no AI, no upload, no counting (2026-12-29, waldo in the chat with Claude: "yes, approve all three"). The one exception to D3 | People see it work before they install anything, and neither reason of D3 applies |
+| D18 | From the first release after 0.2.0, releases go to PyPI too, by trusted publishing, without a stored password (2026-12-30, waldo in the chat with Claude: "yes, approve 0012"). Changes the last part of D14 | `uvx paintpilot app` is all a new user has to type |
