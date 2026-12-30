@@ -169,7 +169,7 @@ class PrintCheck:
             self.busy = False
 
 
-def build(session: Session, chat=None, keeper=None) -> Starlette:
+def build(session: Session, chat=None, keeper=None, asked: str | None = None) -> Starlette:
     printing = PrintCheck(session)
 
     def sentences() -> dict | None:
@@ -183,7 +183,7 @@ def build(session: Session, chat=None, keeper=None) -> Starlette:
     def state() -> dict:
         with session.lock:
             if session.project is None:
-                return {"version": session.version, "project": None, "chat": chat is not None, "recent": recent()}
+                return {"version": session.version, "project": None, "chat": chat is not None, "recent": recent(), "asked": asked}
             info = session.info()
             last = next(reversed(session.cameras.values()), None) if session.cameras else None
             return {
@@ -494,11 +494,11 @@ def _socket(port: int) -> socket.socket:
     raise OSError("no free port")
 
 
-def _server(session: Session, chat=None, keeper=None) -> uvicorn.Server:
-    return uvicorn.Server(uvicorn.Config(build(session, chat, keeper), log_level="warning", access_log=False, timeout_graceful_shutdown=2))
+def _server(session: Session, chat=None, keeper=None, asked: str | None = None) -> uvicorn.Server:
+    return uvicorn.Server(uvicorn.Config(build(session, chat, keeper, asked), log_level="warning", access_log=False, timeout_graceful_shutdown=2))
 
 
-def serve(session: Session, port: int, chat=None, show: bool = False, keeper=None) -> None:
+def serve(session: Session, port: int, chat=None, show: bool = False, keeper=None, asked: str | None = None) -> None:
     s = _socket(port)
     address = f"http://127.0.0.1:{s.getsockname()[1]}/"
     print(f"PaintPilot{'' if chat else ' viewer'}: {address}", flush=True)
@@ -509,7 +509,7 @@ def serve(session: Session, port: int, chat=None, show: bool = False, keeper=Non
 
         threading.Timer(1.0, webbrowser.open, [address]).start()
     try:
-        _server(session, chat, keeper).run(sockets=[s])
+        _server(session, chat, keeper, asked).run(sockets=[s])
     finally:
         if chat is not None:
             chat.stop()

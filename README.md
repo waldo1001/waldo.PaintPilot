@@ -63,9 +63,9 @@ Everything runs on your computer. Pictures of the model go to Claude, as with an
 ## Paint by chatting, beside the model
 
 Start it as above, with or without the path of a project. In a clone on a Mac you can also double-click [PaintPilot.command](PaintPilot.command). The model opens in your
-browser with a chat next to it. You can open an STL, an OBJ or a PrusaSlicer 3.0 project. This needs [Claude Code](https://code.claude.com/docs), signed in once with `claude`.
-When something is missing, a window says so at the moment you need it and keeps your message; *What does PaintPilot need?* on the start screen
-lists it beforehand.
+browser with a chat next to it. You can open an STL, an OBJ or a PrusaSlicer 3.0 project. Or give the file on the command line: `paintpilot app model.stl`. This needs
+[Claude Code](https://code.claude.com/docs), signed in once with `claude`. When something is missing, a window says so at the moment you need
+it and keeps your message; *What does PaintPilot need?* on the start screen lists it beforehand.
 
 - *Open...* shows the open window of macOS. On Windows and Linux it shows a window in the page: click through your folders, use the shortcuts
   (Home, Downloads, your drives), or paste the path of a folder or a file and press Enter. It lists folders and STL, OBJ and 3MF files only.

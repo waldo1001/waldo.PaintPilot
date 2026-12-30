@@ -328,6 +328,8 @@ function showLog(log) {
   }));
 }
 
+let askedOnce = false;  // the file of the command line: after Cancel its window stays away
+
 async function refresh() {
   const state = await (await fetch(`/api/state?since=${version}`)).json();
   if (state.same) return;
@@ -340,6 +342,7 @@ async function refresh() {
     if (!askedFolder) showFolderTrouble();
     if (!$('recent').childElementCount) $('recent').replaceChildren(...(state.recent || []).slice(0, 4).map((path) => element('button', { title: path, onclick: () => openProject(path) }, nameOf(path))));
     $('recentTitle').hidden = !$('recent').childElementCount;
+    if (state.asked && !askedOnce) { askedOnce = true; openProject(state.asked); }
     return;
   }
   palette = state.palette;
