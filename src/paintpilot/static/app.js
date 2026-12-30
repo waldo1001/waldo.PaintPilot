@@ -14,6 +14,8 @@ let tool = 'smart_fill', color = 1, version = null, meshKey = null, palette = []
 let old = null, comparing = false, cut = 0.5, talked = [], wanted = 'last';  // before / after
 let choices = [], shownChoices = '', review = null, pictures = [], names = [];
 let page = 'hand', spots = [], chatVersion = null, canChat = false, stats = [];
+// The example: its three sentences while it is open, whether Claude Code can take them, and a click that is on its way.
+let sentences = null, exampleKey = null, claudeReady = null, clicking = false, said = [], working = false;
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(devicePixelRatio);
@@ -334,16 +336,18 @@ async function refresh() {
   document.body.classList.toggle('empty', !state.project);  // before the model is loaded: the stage has its size by then
   if (!state.project) {
     version = null;
+    exampleKey = sentences = null;
     if (!askedFolder) showFolderTrouble();
     if (!$('recent').childElementCount) $('recent').replaceChildren(...(state.recent || []).slice(0, 4).map((path) => element('button', { title: path, onclick: () => openProject(path) }, nameOf(path))));
     $('recentTitle').hidden = !$('recent').childElementCount;
     return;
   }
   palette = state.palette;
-  $('file').textContent = `${nameOf(state.project.path)} | ${state.project.printer} | ${state.project.size_mm.join(' x ')} mm`;
+  $('file').textContent = state.example ? 'Example: treasure chest' : `${nameOf(state.project.path)} | ${state.project.printer} | ${state.project.size_mm.join(' x ')} mm`;
   $('file').title = state.project.path;
   // Another model, perhaps opened in another tab: a message that waits for Claude Code was for the old one.
   if (state.mesh !== meshKey) { awaiting = null; if (need?.what === 'claude') dismissNeed(); closeHand(); spots = []; pictures = []; showSpots(); review = null; showReview(); compare(false); choices.forEach(dropLayer); choices = []; shownChoices = ''; say('Loading the model...'); await loadMesh(); meshKey = state.mesh; say(''); }
+  showExample(state);
   await loadPaint();
   lastLog = state.log; await loadOld(lastLog); await loadChoices(state.variations);
   names = state.names; showQuick();
@@ -354,6 +358,60 @@ async function refresh() {
   }
   version = state.version;
 }
+
+// ------------------------------------------------------------ the example
+
+const claudeHere = async () => (await check()).find((r) => r.what === 'claude')?.ok === true;
+
+// Called for every change of the model; only another model, or the same one opened again, does something.
+function showExample(state) {
+  if (state.mesh === exampleKey) return;
+  exampleKey = state.mesh;
+  sentences = state.example?.sentences ?? null;
+  $('slicer').disabled = Boolean(sentences);
+  $('slicer').title = sentences ? 'The example has no printer settings' : 'Saves the paint, then opens the model in PrusaSlicer 3.0';
+  $('print').classList.toggle('example', Boolean(sentences));
+  claudeReady = sentences && canChat ? claudeHere() : null;  // it can take seconds, so it is asked before he clicks
+  chatVersion = null;  // the chat says more in the example
+}
+
+// Each sentence is offered until it was used once. One whose answer failed did nothing, so it stays.
+function unused() {
+  const used = new Set(said.filter((m, i) => m.who === 'you' && said[i + 1]?.state !== 'failed').map((m) => m.text));
+  return (sentences || []).map((text, step) => ({ text, step })).filter((s) => !used.has(s.text));
+}
+
+async function clickSentence({ text, step }) {
+  if (clicking || working) return;
+  clicking = true;
+  showQuick();
+  const model = meshKey;
+  try {
+    say('Working...');
+    const ready = await claudeReady;
+    if (model !== meshKey) return;  // another model was opened meanwhile
+    say('');
+    const play = () => chat({ do: 'play', step });
+    // Without Claude Code it is played, also when it turns out to be gone only now: no window for that.
+    if (!ready) await play();
+    else await chat({ do: 'send', text, spots: [], pictures: [], model: $('model').value, camera: cameraData() }, undefined, play);
+  } finally {
+    clicking = false;
+    showQuick();
+    $('talk').scrollTop = $('talk').scrollHeight;
+  }
+}
+
+// Under the answer that used the last of the three, once.
+function theEnd(messages) {
+  const done = new Set();
+  return messages.findIndex((m, i) => {
+    if (m.who === 'you' && sentences?.includes(m.text) && ['done', 'stopped'].includes(messages[i + 1]?.state)) done.add(m.text);
+    return done.size > 0 && done.size === sentences.length;
+  });
+}
+
+$('example').onclick = () => operate('example');
 
 // ------------------------------------------------------------ what is needed
 
@@ -537,19 +595,22 @@ function turnTo(name) {
 }
 $('tabs').onclick = (e) => { if (e.target.dataset.page) turnTo(e.target.dataset.page); };
 
-// `done` clears what was sent, also when it only goes through at a later Try again.
-async function chat(body, done) {
+// `done` clears what was sent, also when it only goes through at a later Try again. `without` is done instead of
+// the window when Claude Code is not there.
+async function chat(body, done, without) {
   const mine = round, model = meshKey;
   try {
     const result = await (await fetch('/api/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
     if (result.needs) {
       say('');
+      if (result.needs === 'claude') claudeReady = Promise.resolve(false);
+      if (result.needs === 'claude' && without) return model === meshKey && without();
       if (mine === round && model === meshKey) showNeed(result.needs, result.error, () => chat(body, done));
       return false;
     }
     if (trying === mine) closeNeed();
     say(result.error || '');
-    if (result.sent) { awaiting = { id: result.sent + 1, body }; done?.(); }
+    if (result.sent) { awaiting = { id: result.sent + 1, body }; claudeReady = Promise.resolve(true); done?.(); }
     await refreshChat();
     return !result.error;
   } catch (e) { say('No connection with PaintPilot'); return false; }
@@ -564,16 +625,19 @@ async function refreshChat() {
   chatVersion = state.version;
   const answer = awaiting && state.messages.find((m) => m.id === awaiting.id);
   if (answer && answer.state !== 'working') {
-    if (answer.state === 'failed') askClaude(awaiting.body);
+    if (answer.state === 'failed') { askClaude(awaiting.body); if (sentences) claudeReady = claudeHere(); }
     awaiting = null;
   }
   const told = (ms) => ms.map((m) => `${m.id}${m.back}`).join();
   if (told(talked) !== told(state.messages)) { talked = state.messages; if (comparing) { showMoments(); loadOld(lastLog); } }
+  said = state.messages;
+  working = state.busy;
+  showQuick();
   const list = $('talk'), low = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
   if (!state.messages.length) {
     list.replaceChildren(element('div', { className: 'said paintpilot' }, 'Tell me what to paint, in your own words. Click on the model to show me a place.\n\nFor example: "make the belt dark brown", "this should be the same green", "a bit lighter", "what would you do with the straps?"'));
   } else {
-    list.replaceChildren(...state.messages.map((m) => {
+    const boxes = state.messages.map((m) => {
       const box = element('div', { className: `said ${m.who}${m.back ? ' gone' : ''}${m.state === 'failed' ? ' failed' : ''}` });
       if (m.who === 'you') {
         box.append(...m.spots.map((s, i) => element('button', { className: 'spot', title: 'Show this spot', onclick: () => look(s.azimuth, s.elevation, s.point, s.scale) }, `Spot ${i + 1}`)), ...(m.pictures || []).map((p) => element('img', { src: p, alt: 'Picture you gave' })), m.text);
@@ -581,13 +645,19 @@ async function refreshChat() {
       } else if (m.state === 'working') {
         box.append(element('span', { className: 'working' }, `${m.step}...`));
       } else {
-        box.append(...withSwatches(m.text), element('small', {}, `${m.seconds ?? 0} s, ${m.steps} steps`));
+        box.append(...withSwatches(m.text), element('small', {}, m.recorded ? `Recorded: with Claude this took ${m.seconds} s.` : `${m.seconds ?? 0} s, ${m.steps} steps`));
         if (m.repaired) box.append(element('small', {}, `Checked afterwards: ${m.repaired} missed ${m.repaired === 1 ? 'bit' : 'bits'} repaired`));
         if (m.doubts?.length && !m.back && !state.busy) box.append(element('button', { className: 'doubts', onclick: () => startReview(m.doubts, m.id) }, `Look at ${m.doubts.length} doubtful ${m.doubts.length === 1 ? 'place' : 'places'}`), ' ');
         if (!m.back && !state.busy && state.messages.find((y) => y.id === m.id - 1)?.can_go_back !== false) box.append(element('button', { title: 'Put the model back as it was before this message, later changes included', onclick: () => chat({ do: 'back', message: m.id - 1 }) }, 'Take this back'));
       }
       return box;
-    }));
+    });
+    const end = theEnd(state.messages);
+    if (end >= 0) {
+      boxes.splice(end + 2, 0, element('div', { className: 'said paintpilot' }, 'That is how it works. Open your own model, or go on with this one.\n',
+        element('button', { onclick: pickProject }, 'Open your own model...')));
+    }
+    list.replaceChildren(...boxes);
   }
   if (low) list.scrollTop = list.scrollHeight;
   if (!$('model').options.length) $('model').append(...Object.entries(state.models).map(([value, name]) => element('option', { value }, name)));
@@ -600,10 +670,22 @@ const QUICK = {
   'Show 3 variations': 'Show me three clearly different colour variations that would suit this model, side by side.',
   'Check the model': 'Check the whole model for mistakes in the paint: missed spots, ragged edges, things that are half painted. Repair what is clearly wrong and tell me the rest.',
 };
+let quickShown = '';
 function showQuick() {
+  const left = unused(), waiting = clicking || working;
+  const key = JSON.stringify([left, names, waiting]);
+  if (key === quickShown) return;
+  quickShown = key;
+  // The keyboard stays here, also when the button it was on is gone.
+  const held = $('quick').contains(document.activeElement) ? document.activeElement.textContent : null;
   const write = (t) => { $('text').value = `${$('text').value}${$('text').value && !$('text').value.endsWith(' ') ? ' ' : ''}${t}`; $('text').focus(); };
-  $('quick').replaceChildren(...Object.entries(QUICK).map(([name, text]) => element('button', { title: text, onclick: () => { $('text').value = text; $('text').focus(); } }, name)),
+  // A second click of a double click, or a key that is held down, must not take the next sentence with it.
+  const offered = left.length
+    ? left.map((s) => element('button', { className: 'sentence', ariaDisabled: String(waiting), onclick: (e) => { if (e.detail < 2) clickSentence(s); }, onkeydown: (e) => { if (e.repeat) e.preventDefault(); } }, s.text))
+    : Object.entries(QUICK).map(([name, text]) => element('button', { title: text, onclick: () => { $('text').value = text; $('text').focus(); } }, name));
+  $('quick').replaceChildren(...offered,
     ...names.map((n) => element('button', { className: 'name', title: 'A thing with a name: click to use it in your message', onclick: () => write(n) }, n)));
+  if (held !== null) ([...$('quick').children].find((b) => b.textContent === held) || $('quick').firstElementChild || $('text')).focus();
 }
 
 // Pictures: dropped, pasted or chosen. Made smaller here, the agent needs no more.
@@ -765,9 +847,9 @@ $('slicer').onclick = async () => {
   say(`${$('save').classList.contains('unsaved') ? 'Saving, then opening' : 'Opening'} in PrusaSlicer...`);
   try {
     const done = await (await fetch('/api/slicer', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).json();
-    if (done.by_hand) { say(''); button.disabled = false; return byHand(done); }
+    if (done.by_hand) { say(''); button.disabled = Boolean(sentences); return byHand(done); }
     say(done.error || `${done.saved ? 'Saved. ' : ''}${done.loading ? 'PrusaSlicer is loading the model. A large one takes about half a minute.' : 'PrusaSlicer has the model. If it does not appear, use File, Open project there.'}${done.started ? '' : ' It is in a new tab there: close the older copy of this model.'}`);
-  } catch (e) { say('No connection with PaintPilot'); } finally { button.disabled = false; }
+  } catch (e) { say('No connection with PaintPilot'); } finally { button.disabled = Boolean(sentences); }
 };
 $('open').onclick = $('openFirst').onclick = pickProject;
 

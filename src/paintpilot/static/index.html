@@ -54,7 +54,8 @@
   input[type=color] { width:32px; height:30px; padding:2px; background:#2b3038; border:1px solid var(--line); border-radius:6px; cursor:pointer; }
   #recipes button { display:grid; grid-template-columns:18px 1fr auto; gap:8px; width:100%; text-align:left; margin-top:4px; align-items:center; }
   body.empty { grid-template-columns:1fr; } body.empty aside { display:none; }
-  #start { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; overflow:auto; padding:16px; text-align:center; color:#374151; background:#eceef1; } #start button { color:#e8eaed; text-align:left; } #start button.main { text-align:center; padding:10px; }
+  #start { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; overflow:auto; padding:16px; text-align:center; color:#374151; background:#eceef1; } #start button { color:#e8eaed; text-align:left; } #start button.main { text-align:center; padding:10px; background:var(--on); border-color:var(--on); color:#1b1206; font-weight:600; }
+  #openFirst small { display:block; font-size:11px; } #start #openFirst { text-align:center; }
   #welcome { margin:auto 0; display:grid; grid-template-columns:minmax(0,460px); gap:10px; } #welcome h1 { font-size:26px; } #welcome p { margin:0; font-size:14px; } #welcome h2 { color:#4b5563; margin:8px 0 0; }
   #missing, #needList { text-align:left; overflow-wrap:anywhere; } #missing:empty { display:none; } #start a { color:#1d4ed8; }
   #recent { display:grid; gap:6px; }
@@ -76,6 +77,8 @@
   #review { position:absolute; left:50%; bottom:14px; transform:translateX(-50%); display:flex; gap:6px; align-items:center; background:#20242af2; padding:7px 8px 7px 13px; border-radius:10px; white-space:nowrap; } #reviewText { margin-right:6px; }
   .pin.doubt { width:46px; height:46px; margin:-23px 0 0 -23px; background:none; }
   #quick { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px; } #quick button { padding:2px 9px; font-size:12px; border-radius:12px; } #quick .name { border-style:dashed; color:var(--soft); }
+  #quick button.sentence { text-align:left; } #quick button.sentence:first-child { border-color:var(--on); } #quick button[aria-disabled=true] { opacity:.5; cursor:default; }
+  #print.example section:not(#noPrint) { display:none; } #print:not(.example) #noPrint { display:none; }
   .photo { padding:0; border-radius:6px; overflow:hidden; margin:0 6px 7px 0; vertical-align:middle; } .photo img { display:block; height:52px; } .said img { display:block; max-width:100%; border-radius:6px; margin-bottom:6px; }
   .said .doubts { border-color:var(--on); }
   body.drop::after { content:"Drop a picture to paint from"; position:fixed; inset:12px; border:3px dashed var(--on); border-radius:14px; display:grid; place-items:center; background:#17191dd0; font-size:22px; pointer-events:none; }
@@ -95,7 +98,8 @@
   <div id="sinceRow" hidden>Before <select id="since" aria-label="Compare with the model before"></select></div>
   <div id="start" hidden>
     <div id="welcome"><h1>PaintPilot</h1><p>Paint a 3D model for multicolour printing by saying what you want.</p>
-      <button class="main" id="openFirst">Open an STL, OBJ or PrusaSlicer 3.0 project...</button><div id="missing"></div>
+      <button class="main" id="example">Try it with a treasure chest</button>
+      <button id="openFirst">Open your own model...<small>STL, OBJ or a PrusaSlicer 3.0 project</small></button><div id="missing"></div>
       <h2 id="recentTitle" hidden>Go on with</h2><div id="recent"></div></div>
     <div id="foot"><button id="what" aria-expanded="false" aria-controls="needList">What does PaintPilot need?</button><div id="needList" hidden></div>
       <template id="notFound"><b>not found</b></template><template id="stillMissing">Still not found.</template></div></div>
@@ -148,6 +152,7 @@
     <section id="log"><h2>Operations</h2><ol></ol></section>
   </div>
   <div class="page" id="print" hidden>
+    <section id="noPrint"><p>The example has no printer settings. Open a model of your own to print.</p></section>
     <section><h2>Time and filament</h2><button id="slice">Check the print</button><div id="report"></div></section>
     <section><h2>Details too small to print</h2><button id="thin">Look for them</button><div id="thinFound"></div></section>
     <section><h2>Real colours of the mixes</h2><p>The screen only predicts a mix. This makes a small print with one block per mix.</p><button id="colourTest">Make a colour test</button><div id="blocks"></div></section>

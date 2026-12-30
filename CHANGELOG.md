@@ -4,6 +4,9 @@ For users. The newest version is on top; the release page shows the same text.
 
 ## Unreleased
 
+- Try PaintPilot without a model of your own: *Try it with a treasure chest* on the start screen opens a chest with three sentences to
+  click. With Claude Code they are really painted, on your own account; without it you see recorded answers, marked as recorded. The
+  example cannot be printed. It needs neither PrusaSlicer nor Claude Code.
 - See PaintPilot work before you install anything: a [demo in your browser](https://waldo1001.github.io/waldo.PaintPilot/), also on a phone.
   Click a sentence and a treasure chest gets painted. It plays a recorded chat: there is no AI on the page, and it sends nothing.
 - A calmer start: before a model is open there is one thing to do, and your recent projects. The side panel appears with the model.

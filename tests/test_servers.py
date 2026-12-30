@@ -2,6 +2,7 @@ import base64
 import io
 import json
 import sys
+from pathlib import Path
 
 import anyio
 import numpy as np
@@ -11,7 +12,7 @@ from PIL import Image
 from starlette.testclient import TestClient
 
 from paintpilot import chat as chats
-from paintpilot import printers, project3, slicer, web
+from paintpilot import example, mcp_server, printers, project3, slicer, web
 from paintpilot.session import Session
 
 BRIEF_TOOLS = {
@@ -186,3 +187,68 @@ def test_other_errors_need_nothing(tmp_path):
         session.open(write_project3(tmp_path / "a.3mf", [cube(cells=2)]))
         empty = client.post("/api/chat", json={"do": "send", "text": "  "})
         assert empty.status_code == 400 and "needs" not in empty.json()
+
+
+# ------------------------------------------------------------ the example (spec 0037)
+
+NO_PRINT = "The example has no printer settings. Open a model of your own to print."
+
+
+def test_the_example_opens_and_says_its_sentences():
+    client = bare()
+    assert client.post("/api/op", json={"op": "example"}).status_code == 200
+    state = client.get("/api/state").json()
+    assert state["project"]["path"] == example.place()
+    assert state["example"] == {"sentences": [s["say"] for s in example.recording()["steps"]]}
+
+
+def test_other_projects_are_not_the_example(client):
+    assert client.get("/api/state").json()["example"] is None
+
+
+def test_the_example_waits_for_unsaved_paint(client):
+    client.session.fill_all(2)
+    answer = client.post("/api/op", json={"op": "example"})
+    assert answer.json()["error"] == "There is paint that is not saved."
+    assert client.get("/api/state").json()["example"] is None
+    assert client.post("/api/op", json={"op": "example", "leave": True}).status_code == 200
+    assert client.get("/api/state").json()["example"]
+
+
+def test_the_example_stays_out_of_prusaslicer(monkeypatch):
+    for name in ("show", "print_report", "slice_check"):
+        monkeypatch.setattr(slicer, name, lambda *a, name=name: pytest.fail(f"PrusaSlicer was started: {name}"))
+    session = Session()
+    client = bare(session)
+    client.post("/api/op", json={"op": "example"})
+    session.define_mix([(1, 0.5), (2, 0.5)])
+    session.fill_all(6)
+    before = Path(example.place()).read_bytes()
+    for answer in (client.post("/api/slicer", json={}), client.post("/api/print", json={}), client.post("/api/op", json={"op": "colour_test"})):
+        assert answer.status_code == 400 and answer.json() == {"error": NO_PRINT}
+    with pytest.raises(Exception, match=NO_PRINT):
+        anyio.run(mcp_server.build(session).call_tool, "slice_check", {})
+    assert session.unsaved() and Path(example.place()).read_bytes() == before
+    assert not client.get("/api/print").json()["busy"]
+    assert sorted(p.name for p in Path(example.place()).parent.iterdir()) == ["Treasure chest.3mf"]
+
+
+def test_not_in_recent(tmp_path):
+    client = bare()
+    client.post("/api/op", json={"op": "example"})
+    assert web.recent() == []
+    assert client.post("/api/op", json={"op": "open", "path": example.place()}).status_code == 200
+    assert web.recent() == []
+    other = write_project3(tmp_path / "a.3mf", [cube()])
+    client.post("/api/op", json={"op": "open", "path": other})
+    assert web.recent() == [other]
+
+
+def test_the_example_texts():
+    page = (web.STATIC / "index.html").read_text(encoding="utf-8")
+    script = (web.STATIC / "app.js").read_text(encoding="utf-8")
+    for text in ("Try it with a treasure chest", "Open your own model...", "STL, OBJ or a PrusaSlicer 3.0 project", NO_PRINT):
+        assert text in page, text
+    for text in ("Recorded: with Claude this took ", "That is how it works. Open your own model, or go on with this one.",
+                 "Example: treasure chest", "The example has no printer settings"):
+        assert text in script, text
