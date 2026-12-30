@@ -171,6 +171,21 @@ def test_no_terminal(tmp_path, monkeypatch, scripts):
             claude_setup.sign_in(claude)
         assert str(error.value) == BY_HAND
         assert not list(scripts.iterdir())
+    # The temporary folder cannot be written: no folder for the script, or a script that does not get in it.
+    monkeypatch.setattr(claude_setup.sys, "platform", "darwin")
+
+    def full(*_):
+        raise OSError(28, "No space left on device", str(scripts))
+
+    for target, name, value in (("tempfile", "tempdir", str(tmp_path / "not there")), ("os", "chmod", full)):
+        terminal = Terminal()
+        monkeypatch.setattr(claude_setup, "subprocess", terminal)
+        with monkeypatch.context() as broken:
+            broken.setattr(getattr(claude_setup, target), name, value)
+            with pytest.raises(PaintError) as error:
+                claude_setup.sign_in(claude)
+        assert str(error.value) == BY_HAND
+        assert not terminal.started and not list(scripts.iterdir())
     terminal = Terminal()
     monkeypatch.setattr(claude_setup, "subprocess", terminal)
     with pytest.raises(PaintError, match="^Claude Code was not found\\.$"):

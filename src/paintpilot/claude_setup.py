@@ -37,11 +37,13 @@ def sign_in(claude: Claude) -> None:
         except OSError as error:
             raise PaintError(BY_HAND) from error
         return
-    script = _script(program)
+    script = None
     try:
+        script = _script(program)
         _open(script)
     except (OSError, subprocess.SubprocessError) as error:
-        shutil.rmtree(os.path.dirname(script), ignore_errors=True)
+        if script:
+            shutil.rmtree(os.path.dirname(script), ignore_errors=True)
         raise PaintError(BY_HAND) from error
 
 
@@ -53,9 +55,13 @@ def _script(program: str) -> str:
         lines.append(f"export CLAUDE_CONFIG_DIR={shlex.quote(os.environ['CLAUDE_CONFIG_DIR'])}")
     lines.append(f"exec {shlex.quote(program)} auth login")
     script = os.path.join(tempfile.mkdtemp(prefix="paintpilot-sign-in-"), "sign-in.command")  # the folder is for this user only
-    with open(script, "w", encoding="utf-8", errors="surrogateescape", newline="\n") as file:
-        file.write("\n".join(lines) + "\n")
-    os.chmod(script, 0o700)
+    try:
+        with open(script, "w", encoding="utf-8", errors="surrogateescape", newline="\n") as file:
+            file.write("\n".join(lines) + "\n")
+        os.chmod(script, 0o700)
+    except OSError:
+        shutil.rmtree(os.path.dirname(script), ignore_errors=True)  # no half a script stays behind
+        raise
     return script
 
 
