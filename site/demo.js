@@ -158,6 +158,8 @@ async function ask() {
   working = null;
   show(asked);
   write(); follow();
+  // The clicked button is gone with the old chat: give the keyboard the next one, unless the visitor went elsewhere.
+  if (document.activeElement === document.body) talk.querySelector('.next, a.button').focus({ preventScroll: true });
 }
 
 function again() {

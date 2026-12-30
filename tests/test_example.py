@@ -80,6 +80,34 @@ def test_the_project_opens(tmp_path):
     assert project3.read(session.project.path).parts[0].paint == {}
 
 
+# Lowest and highest corner of every body of the chest, as it was recorded, in the order in which mesh() makes them.
+# The recording only knows the numbers of the triangles: a change here means recording again.
+BODIES = [
+    ((-29.8, -20.3, 0.2), (29.8, 20.3, 25.9)),  # core
+    ((-30.5, -21.0, 0.0), (30.5, 21.0, 6.1)),  # planks
+    ((-30.5, -21.0, 6.5), (30.5, 21.0, 12.6)),
+    ((-30.5, -21.0, 13.0), (30.5, 21.0, 19.1)),
+    ((-30.5, -21.0, 19.5), (30.5, 21.0, 25.6)),
+    ((-30.5, -21.0, 26.0), (30.5, 21.0, 40.0)),  # lid
+    ((-21.0, -21.9, 0.0), (-15.0, 21.9, 40.9)),  # left strap and its rivets
+    ((-19.5, -22.84, 4.5), (-16.5, -20.96, 7.5)),
+    ((-19.5, 20.96, 4.5), (-16.5, 22.84, 7.5)),
+    ((-19.5, -22.84, 17.5), (-16.5, -20.96, 20.5)),
+    ((-19.5, 20.96, 17.5), (-16.5, 22.84, 20.5)),
+    ((-19.5, -12.27, 38.38), (-16.5, -9.26, 40.4)),
+    ((-19.5, 9.26, 38.38), (-16.5, 12.27, 40.4)),
+    ((15.0, -21.9, 0.0), (21.0, 21.9, 40.9)),  # right strap and its rivets
+    ((16.5, -22.84, 4.5), (19.5, -20.96, 7.5)),
+    ((16.5, 20.96, 4.5), (19.5, 22.84, 7.5)),
+    ((16.5, -22.84, 17.5), (19.5, -20.96, 20.5)),
+    ((16.5, 20.96, 17.5), (19.5, 22.84, 20.5)),
+    ((16.5, -12.27, 38.38), (19.5, -9.26, 40.4)),
+    ((16.5, 9.26, 38.38), (19.5, 12.27, 40.4)),
+    ((-5.0, -23.4, 19.0), (5.0, -20.4, 29.5)),  # lock
+    ((-2.06, -24.62, 20.94), (2.06, -22.38, 25.06)),  # knob
+]
+
+
 def steps_of(recording: dict):
     for step in recording["steps"]:
         yield step, np.frombuffer(base64.b64decode(step["states"]), "<i2")
@@ -87,7 +115,12 @@ def steps_of(recording: dict):
 
 def test_the_recording_fits(tmp_path, monkeypatch):
     recording = example.recording()
-    _, triangles = example.mesh()
+    vertices, triangles = example.mesh()
+    body = bodies(vertices, triangles)
+    assert body.max() + 1 == len(BODIES)
+    for number, (low, high) in enumerate(BODIES):
+        corners = vertices[triangles[body == number].ravel()]
+        assert [*corners.min(0), *corners.max(0)] == pytest.approx([*low, *high], abs=0.01), f"body {number} changed: record again"
     assert recording["format"] == 1 and recording["model"] == "sonnet"
     assert recording["triangles"] == hashlib.sha1(triangles.astype("<i4").tobytes()).hexdigest()
     assert len(recording["steps"]) == 3
@@ -223,3 +256,11 @@ def test_a_failed_answer_writes_nothing(tmp_path):
     done, out = record(tmp_path, fails=True)
     assert done.returncode != 0 and "not signed in" in done.stdout + done.stderr
     assert os.listdir(out.parent) == []
+
+
+def test_the_recorder_asks_for_an_existing_folder_first(tmp_path):
+    out = tmp_path / "missing" / "chest.json"
+    done = subprocess.run([sys.executable, str(ROOT / "tools/record_example.py"), "--claude", str(tmp_path / "no-claude"), "--out", str(out)],
+                          capture_output=True, encoding="utf-8", errors="replace", timeout=300)
+    assert done.returncode != 0 and f"There is no folder {out.parent}" in done.stderr
+    assert "> " not in done.stdout  # no sentence was sent

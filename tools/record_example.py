@@ -95,6 +95,9 @@ def main() -> int:
     options = parser.parse_args()
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(errors="replace")
+    if options.out and not os.path.isdir(folder := os.path.dirname(os.path.abspath(options.out))):
+        print(f"There is no folder {folder}", file=sys.stderr)  # said now, not after the three messages are spent
+        return 1
     with tempfile.TemporaryDirectory(prefix="paintpilot-record-", ignore_cleanup_errors=True) as folder:
         os.environ["PAINTPILOT_DATA"] = os.path.join(folder, "data")
         try:
