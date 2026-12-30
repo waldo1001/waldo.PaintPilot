@@ -1,5 +1,6 @@
 import re
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -63,3 +64,21 @@ def test_the_click_file_fits_the_release():
     assert data.isascii() and data.count(b"\n") == data.count(b"\r\n") > 40  # Windows loses its way in a file with other line ends
     address = re.search(r'PAINTPILOT_PACKAGE=(https://[^"]+)"', data.decode())[1]
     assert f"uvx --from {address} paintpilot app" in (root / "README.md").read_text(encoding="utf-8")
+
+
+ROOT = Path(__file__).parent.parent
+
+
+def test_the_release_goes_to_pypi_first():
+    text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    jobs = dict(re.findall(r"^  ([\w-]+):\n((?:    .*\n|\n)+)", text.split("\njobs:\n")[1], re.M))
+    assert "    needs: try\n" in jobs.get("pypi", "") and "    needs: pypi\n" in jobs["publish"]
+    assert text.count("id-token: write") == 1 and "id-token: write" in jobs["pypi"]
+    assert re.search(r"uses: pypa/gh-action-pypi-publish@[0-9a-f]{40}\b", jobs["pypi"])
+
+
+def test_the_text_on_pypi():
+    readme = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["readme"]
+    assert readme == "docs/PYPI.md"
+    links = re.findall(r"\]\(([^)]*)\)", (ROOT / readme).read_text(encoding="utf-8"))
+    assert links and all(link.startswith("https://") for link in links)
