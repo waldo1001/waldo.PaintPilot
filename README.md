@@ -29,7 +29,7 @@ You need Windows, Linux, or a Mac with Apple silicon (M1 or newer). On an Intel 
 2. For the chat: install [Claude Code](https://code.claude.com/docs) and sign in once with `claude`. It uses your own Claude account.
 3. For STL files, mixes and the print check: install [PrusaSlicer 3.0.0-beta1](https://github.com/prusa3d/PrusaSlicer/releases/tag/version_3.0.0-beta1).
    On a Mac drag it to Applications; on Windows extract the zip in Downloads. Another place: set `PAINTPILOT_SLICER` to the program file.
-   On Linux this does not work yet, because the beta is a Flatpak only: you can paint an existing project, but not start from an STL.
+   On Linux it is a Flatpak, see [below](#prusaslicer-30-on-linux).
    This says what is missing:
 
    ```
@@ -47,6 +47,16 @@ Your browser opens with PaintPilot. Press *Try it with a treasure chest* first. 
 For the newest code instead of the release, put `git+https://github.com/waldo1001/waldo.PaintPilot` in the place of the address (this needs git).
 
 **To change PaintPilot itself:** clone this repository, `uv sync`, and `uv run paintpilot app`.
+
+### PrusaSlicer 3.0 on Linux
+
+```
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak remote-add --user --if-not-exists flathub-beta https://dl.flathub.org/beta-repo/flathub-beta.flatpakrepo
+flatpak install --user flathub-beta com.prusa3d.PrusaSlicer//beta
+```
+
+It takes about 1.5 GB. PaintPilot finds it by itself; a PrusaSlicer 2 that you have can stay.
 
 ## Use the paint tools from another AI program
 

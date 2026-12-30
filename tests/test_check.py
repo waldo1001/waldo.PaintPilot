@@ -3,6 +3,7 @@
 import os
 import plistlib
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -27,11 +28,12 @@ REAL_AVAILABLE = slicer.available  # the other tests say there is no PrusaSlicer
 @pytest.fixture
 def pc(monkeypatch, tmp_path):
     """A computer with nothing on it."""
-    for name in ("PAINTPILOT_SLICER", "PAINTPILOT_SLICER_DATA", "OneDrive", "XDG_CACHE_HOME"):
+    for name in ("PAINTPILOT_SLICER", "PAINTPILOT_SLICER_DATA", "OneDrive", "XDG_CACHE_HOME", "XDG_DATA_HOME"):
         monkeypatch.delenv(name, raising=False)
     for name in ("ProgramFiles", "LOCALAPPDATA", "USERPROFILE"):
         monkeypatch.setenv(name, str(tmp_path / name))
     monkeypatch.setattr(slicer, "APPLICATIONS", str(tmp_path / "Applications"), raising=False)
+    monkeypatch.setattr(slicer, "FLATPAK_ROOT", str(tmp_path / "var" / "flatpak"), raising=False)
     monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
     monkeypatch.setattr(slicer, "available", REAL_AVAILABLE)
     return tmp_path
@@ -69,6 +71,61 @@ def test_newest_three_wins_on_windows(pc, monkeypatch):
     program(pc / "ProgramFiles" / "Prusa3D" / "PrusaSlicer-2.9.8" / "PrusaSlicer.exe")
     newest = program(pc / "USERPROFILE" / "Downloads" / "PrusaSlicer-3.0.0-beta2" / "PrusaSlicer-3.0.0-beta2" / "PrusaSlicer.exe")
     assert slicer.find() == newest and slicer.available()
+
+
+BETA = "flatpak run --branch=beta com.prusa3d.PrusaSlicer"
+STABLE = "flatpak run --branch=stable com.prusa3d.PrusaSlicer"
+
+
+def flatpak_app(root: Path, branch: str, version: str, share: str = "metainfo", content: bytes | None = None) -> None:
+    """As Flatpak keeps PrusaSlicer: an xml with the releases, newest first."""
+    folder = root / "app" / "com.prusa3d.PrusaSlicer" / "x86_64" / branch / "active" / "files" / "share" / share
+    folder.mkdir(parents=True, exist_ok=True)
+    text = f'<component><releases>\n<release version="{version}" date="2026-01-01"/>\n<release version="1.0.0"/></releases></component>'
+    (folder / "com.prusa3d.PrusaSlicer.xml").write_bytes(text.encode() if content is None else content)
+
+
+@pytest.fixture
+def linux(pc, monkeypatch):
+    monkeypatch.setattr(slicer.sys, "platform", "linux")
+    monkeypatch.setattr(shutil, "which", lambda name, *a, **k: "/usr/bin/flatpak" if name == "flatpak" else None)
+    return pc / "var" / "flatpak"
+
+
+def test_the_flatpak_is_found(linux):
+    flatpak_app(linux, "stable", "2.9.8", "appdata")
+    assert slicer.find() is None and not slicer.available()  # only PrusaSlicer 2
+    flatpak_app(linux, "beta", "3.0.0")
+    assert slicer.find() == BETA and slicer.available()
+    flatpak_app(linux, "stable", "3.0.0", "appdata")
+    assert slicer.find() == STABLE
+    flatpak_app(linux, "beta", "3.1.0")
+    assert slicer.find() == BETA
+
+
+def test_the_flatpak_of_one_user(pc, linux, monkeypatch):
+    flatpak_app(pc / "home" / ".local" / "share" / "flatpak", "beta", "3.0.0")
+    assert slicer.find() == BETA
+    monkeypatch.setenv("XDG_DATA_HOME", str(pc / "data"))
+    assert slicer.find() is None  # the variable takes the place of ~/.local/share
+    flatpak_app(pc / "data" / "flatpak", "stable", "3.0.0")
+    assert slicer.find() == STABLE
+
+
+def test_no_flatpak_program(linux, monkeypatch):
+    flatpak_app(linux, "beta", "3.0.0")
+    monkeypatch.setattr(shutil, "which", lambda *a, **k: None)
+    assert slicer.find() is None and not slicer.available()
+    monkeypatch.setenv("PAINTPILOT_SLICER", BETA)
+    assert slicer.find() == BETA and not slicer.available()
+
+
+def test_a_broken_flatpak_is_skipped(linux):
+    flatpak_app(linux, "stable", "", content=b"<component><releases></releases></component>")
+    flatpak_app(linux, "other", "", content=b'<release version="9.0.0"/>\xff\xfe')
+    assert slicer.find() is None
+    flatpak_app(linux, "beta", "3.0.0")
+    assert slicer.find() == BETA
 
 
 def test_versions_in_order():
@@ -117,6 +174,9 @@ def test_what_is_missing(pc, monkeypatch):
         assert names in rows[0]["text"] and rows[0]["text"].endswith("exact mix colours and the print check.")
         assert "https://code.claude.com/docs/en/setup" in rows[1]["text"]
         assert rows[2]["text"] == str(library.FOLDER) and not list(library.FOLDER.iterdir())
+    monkeypatch.setattr(slicer.sys, "platform", "linux")
+    assert slicer.missing() == ("PrusaSlicer 3.0 was not found. On Linux it is a Flatpak: how to install it is in "
+                                "https://github.com/waldo1001/waldo.PaintPilot#prusaslicer-30-on-linux Or set PAINTPILOT_SLICER to another PrusaSlicer 3.0 program.")
     assert [r["what"] for r in check.look(chat=False)] == ["PrusaSlicer 3.0", "Data folder"]
     (pc / "a file").write_text("", encoding="utf-8")
     monkeypatch.setattr(library, "FOLDER", pc / "a file" / "data")

@@ -18,7 +18,7 @@ Tested with **PrusaSlicer 3.0.0-beta1**. Times are from a Mac with Apple silicon
 | The example in the app, in headless Chrome on a Mac, 1280 and 800 pixels wide, with PrusaSlicer hidden | The chest shows 1.6 to 1.7 s after the click, also on a first start. Without Claude Code the three sentences play the recording; with the real Claude Code (Sonnet) the first one painted the chest in 17 s. Two tabs, double click, reload and the keyboard only work. Not tried in Safari or Firefox, or on Windows or Linux |
 | Windows | The automatic tests, also with the real PrusaSlicer 3.0.0-beta1: make a project, paint, mix, save and slice. Claude Code only as a stand-in. Nobody has used it there yet |
 | An Intel Mac | Cannot install it: numba 0.68 has no version for it |
-| Linux | The automatic tests, without PrusaSlicer: there it is a Flatpak only, which does not work with PaintPilot yet. Nobody has used it there yet |
+| Linux | The automatic tests, and on GitHub's Ubuntu with the Flatpak of PrusaSlicer 3.0.0-beta1, installed for one user as the README says: found without a setting, make a project, paint, mix, save and slice (15 tests in 44 s). Also a model outside the home folder, and a run that was stopped for taking too long left no PrusaSlicer behind. Nobody has used it on a Linux desktop yet |
 | *Open in PrusaSlicer* by hand (Windows, Linux, and a Mac without the menu way) | The page was used in headless Chrome on a Mac with the system made up. The steps were not tried with a real PrusaSlicer, and no file manager was started |
 
 ## Known limits

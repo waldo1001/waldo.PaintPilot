@@ -10,6 +10,7 @@ import glob
 import os
 import plistlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,9 @@ PAGE = "https://github.com/prusa3d/PrusaSlicer/releases/tag/version_3.0.0-beta1"
 STAGES = {"alpha": 0, "beta": 1, "rc": 2, None: 3}
 WORK = 0.8  # processor seconds in the window that mean it is loading; idle it uses about 0.03 a second
 XL5 = "Prusa XL 5T 0.4, 0.4, 0.4, 0.4, 0.4"
+FLATPAK = "com.prusa3d.PrusaSlicer"
+FLATPAK_ROOT = "/var/lib/flatpak"  # the installation for the whole computer
+HOW_ON_LINUX = "https://github.com/waldo1001/waldo.PaintPilot#prusaslicer-30-on-linux"
 
 
 class SlicerError(RuntimeError):
@@ -69,12 +73,43 @@ def _windows_folders() -> list[tuple[str, str]]:
     return out
 
 
+def _is_flatpak(program: str) -> bool:
+    return program.startswith("flatpak run ")
+
+
+def _flatpaks() -> list[tuple[tuple, str]]:
+    """Version key and program of every PrusaSlicer that Flatpak has, for one user or for the whole computer.
+
+    The version of a beta does not say that it is one, the branch does: at the same version ``stable`` wins.
+    """
+    if not shutil.which("flatpak"):
+        return []
+    out = []
+    own = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+    for root in (os.path.join(own, "flatpak"), FLATPAK_ROOT):
+        files = os.path.join(glob.escape(os.path.join(root, "app", FLATPAK)), "*", "*", "active", "files", "share")
+        for kind in ("metainfo", "appdata"):
+            for xml in glob.glob(os.path.join(files, kind, "*.xml")):
+                try:
+                    with open(xml, encoding="utf-8") as f:
+                        release = re.search(r'<release\b[^>]*?\bversion="(\d+)\.(\d+)\.(\d+)"', f.read())
+                except (OSError, UnicodeError):
+                    continue
+                if release:
+                    branch = Path(xml).parts[-6]
+                    key = (*map(int, release.groups()), 3 if branch == "stable" else 1, 0)
+                    out.append((key, f"flatpak run --branch={branch} {FLATPAK}"))
+    return out
+
+
 def _may_run(program: str) -> bool:
     return os.path.isfile(program) and os.access(program, os.X_OK)
 
 
 def _installed() -> list[tuple[tuple, str]]:
-    """Every PrusaSlicer 3 on this computer: version key and program. On Linux there is only the Flatpak, which we cannot use."""
+    """Every PrusaSlicer 3 on this computer: version key and program."""
+    if sys.platform == "linux":
+        return [(key, program) for key, program in _flatpaks() if key[0] == 3]
     found = _mac_apps() if sys.platform == "darwin" else _windows_folders() if sys.platform == "win32" else []
     return [(key, program) for text, program in found if (key := _version(text)) and key[0] == 3 and _may_run(program)]
 
@@ -99,6 +134,8 @@ def settings_folder() -> str:
 
 def available() -> bool:
     program = find()
+    if program and _is_flatpak(program):
+        return bool(shutil.which("flatpak"))
     return bool(program) and _may_run(program)
 
 
@@ -110,23 +147,43 @@ def missing() -> str:
         return f"PrusaSlicer 3.0 was not found. Get the dmg from {PAGE} and drag it to Applications."
     if sys.platform == "win32":
         return f"PrusaSlicer 3.0 was not found. Get the zip from {PAGE} and extract it in Downloads, or set PAINTPILOT_SLICER to PrusaSlicer.exe."
-    return "PrusaSlicer 3.0 was not found. On Linux, set PAINTPILOT_SLICER to the program. The Flatpak does not work with PaintPilot yet."
+    return f"PrusaSlicer 3.0 was not found. On Linux it is a Flatpak: how to install it is in {HOW_ON_LINUX} Or set PAINTPILOT_SLICER to another PrusaSlicer 3.0 program."
+
+
+def _in_flatpak(program: str, settings: str, arguments: list[str], output: str) -> list[str]:
+    """The command for a Flatpak. It sees the home folder only, so it gets the folders of the files of this run, and no network."""
+    settings, output = os.path.abspath(settings), os.path.abspath(output)
+    is_file = [not a.startswith("-") and a.lower().endswith((".stl", ".obj", ".3mf")) for a in arguments]
+    arguments = [os.path.abspath(a) if file else a for a, file in zip(arguments, is_file)]
+    files = [a for a, file in zip(arguments, is_file) if file]
+    home = Path(os.path.abspath(Path.home()))
+    folders = sorted({f for f in (settings, *map(os.path.dirname, (*files, output))) if not Path(f).is_relative_to(home)})
+    for folder in folders:
+        if ":" in os.path.splitdrive(folder)[1]:  # Flatpak reads it as the start of a mode; a drive is not one
+            raise SlicerError(f'The Flatpak of PrusaSlicer cannot open files in {folder}, because of the ":" in the name. Move the file to your home folder.')
+    *start, app = program.split()
+    shared = [f"--filesystem={folder}" for folder in folders]
+    return [*start, "--die-with-parent", "--unshare=network", *shared, app, "--datadir", settings, *arguments, "-o", output]
 
 
 def run(arguments: list[str], output: str, timeout: float) -> str:
     if not available():
         raise SlicerError(missing())
     program, settings = find(), settings_folder()
+    if _is_flatpak(program):
+        command = _in_flatpak(program, settings, arguments, output)
+    else:
+        command = [program, "--datadir", settings, *arguments, "-o", output]
     os.makedirs(settings, exist_ok=True)
     if os.path.exists(output):
         os.unlink(output)
     done = subprocess.run(
-        [program, "--datadir", settings, *arguments, "-o", output],
+        command,
         capture_output=True, encoding="utf-8", errors="replace", timeout=timeout, stdin=subprocess.DEVNULL,
     )
     log = done.stdout + done.stderr
     if done.returncode or not os.path.exists(output):
-        lines = [l for l in log.splitlines() if "[info]" not in l and "bed" not in l.lower()]
+        lines = [l for l in log.splitlines() if "[info]" not in l and "bed" not in l.lower() and "dconf" not in l]
         raise SlicerError("PrusaSlicer failed: " + " | ".join(lines[-6:]))
     return log
 

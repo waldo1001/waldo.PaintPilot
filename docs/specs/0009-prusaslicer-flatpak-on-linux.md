@@ -1,7 +1,7 @@
 ---
 issue: 9
 title: PaintPilot works with the Flatpak of PrusaSlicer 3.0 on Linux
-status: approved
+status: built
 approved: 2026-12-30, by waldo in the chat with Claude, who asked "Approve spec 0009?": "Approve"
 depends: []
 ---
@@ -141,3 +141,17 @@ Proposed by Claude, approved with the spec:
 None. Somebody with a Linux desktop who tries it is welcome; the label `help wanted` on the issue asks for that.
 
 ## 11. Built
+
+As written, with these notes.
+
+- Section 4 was checked again on 623c968, after #48, #55, #56 and #57, and still holds. The README had one line "On Linux this does not work yet ...", which is replaced.
+- The *PrusaSlicer* workflow on the branch was green on all three systems ([run](https://github.com/waldo1001/waldo.PaintPilot/actions/runs/52802025674)). The Linux job took 1 min 58 s: it found
+  `flatpak run --branch=beta com.prusa3d.PrusaSlicer`, and all 15 tests passed in 44 s, none skipped. Without `--filesystem` it failed
+  ([run](https://github.com/waldo1001/waldo.PaintPilot/actions/runs/52802128594)).
+- With the real Flatpak ([run](https://github.com/waldo1001/waldo.PaintPilot/actions/runs/52802138215), a throwaway branch): an STL in `/srv/models` became a project without a setting; `/srv/a:b` gave the text of
+  section 5 and nothing was started for it; a run stopped after 3 s left no PrusaSlicer behind, and the same without `--die-with-parent` did; with only 2.9.8 installed nothing was found,
+  and with 2.9.8 and the beta the beta was chosen.
+- Inside the contract: the command is built from the words of the program text, so that a `PAINTPILOT_SLICER` without `--branch` works too; the `:` is looked for after the drive, which only Windows has;
+  the program is `flatpak` by name, as section 5 gives it.
+- A link to a folder inside home that points outside it (`~/models` to `/mnt/disk/models`) counts as inside home and is not shared. Untried with a real Flatpak.
+- Not tested: a real Linux desktop, ARM, a home folder that is a link, a 3.0.0 `stable` Flatpak (none exists yet; criterion 3 is covered by the tests), the page in a browser on Linux, and the README link on GitHub.
