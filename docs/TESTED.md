@@ -9,7 +9,8 @@ Tested with **PrusaSlicer 3.0.0-beta1**. Times are from a Mac with Apple silicon
 | **Printing** | **Nothing was printed yet.** Colours on the screen are PrusaSlicer's prediction |
 | Opening an STL of 57 MB | 15 s |
 | A whole figure of 2 million triangles painted by the AI in the look of an earlier one | 6 min, 84 steps; some stray specks were left |
-| "Can you streak the coat with the dark colors" | 73 s, streaks along the folds. They also covered other clothes in the same colour |
+| "Can you streak the coat with the dark colors" | 73 s, streaks along the folds. They also covered other clothes in the same colour. Measured later on four made-up models, everything in one colour: without saying which thing, 32% (head), 81% (feathers), 85% (housing) and 90% (rope) of the streaks are not on the thing that was asked for; with its parts at detail medium 0, 0, 0 and 29%, at fine 0, 0, 0 and 1%. How often the AI names the thing was not measured |
+| Streaks without a named thing or part, on a made-up model of 2 million triangles | The first call after opening takes 49 s instead of 6 s, because the parts are looked for first, for the warning. Later calls take 6 s. The same 43 s of looking comes with named things or parts when the parts were not looked for yet |
 | Recognising parts, against 28 models painted by hand, one colour per part | 74 to 81% of the paint right with 300 parts, 87 to 91% with 1000. Models with colours that do not follow the shape do worse |
 | A new user on a Mac: install from GitHub, open an STL, one sentence in the chat, save, slice | Works. The sentence took 32 s on a small made-up chest |
 | The recording of the demo page: three sentences on the made-up chest, model Sonnet | 19, 9 and 9 s, on the first run. Every plank, the lid, straps, rivets, lock and knob has one colour all round |

@@ -40,7 +40,9 @@ Working order:
    - fill_parts_inside: a rough outline around many small parts paints them all, as whole parts.
    - band_parts: colour bands along the length of each part, such as feather tips.
    - streak: ragged streaks along folds, barbs, strands or wood grain, ONLY when the user asks for streaks, weathering or
-     wear. Never make streaks with the brush or the lasso: those become rows of round dabs that ignore the shape.
+     wear. Say which thing: its name in things, or its parts. Other things often have the same colour. When the answer has
+     a warning, look, and undo when it went too far. Never make streaks with the brush or the lasso: those become rows of
+     round dabs that ignore the shape.
    - finish_unpainted: gives what is left the colour of the part it belongs to.
    - show_regions and fill_regions: areas along bends in any direction; for flat faces and technical models.
    - lasso: outline an area on the picture; paints what is visible inside it. Best for features with
@@ -347,8 +349,9 @@ def build(session: Session) -> MCPServer:
         width_mm: Annotated[float, Field(description="How wide a streak is, near the size of the relief it follows. Feather barbs or hair: 1 to 1.5. Folds of a coat: 2 to 3")],
         length_mm: Annotated[float, Field(description="How long, about 10 times the width")],
         place: Annotated[Literal["anywhere", "hollows", "ridges"], Field(description="hollows: dark colours in folds, as shadow or dirt. ridges: light colours, as wear. anywhere: feathers, or colours that are neither")] = "anywhere",
-        parts: Annotated[list[int] | None, Field(description="Only these parts, by the numbers of show_parts. Needed when other things have the same colour")] = None,
-        detail: Detail = "coarse",
+        things: Annotated[list[str] | None, Field(description="Only these things, by their names in list_things. The safest way when the thing has a name")] = None,
+        parts: Annotated[list[int] | None, Field(description="Only these parts, by the numbers of show_parts with the same detail. Leave both empty only when everything in that colour is to get streaks")] = None,
+        detail: Detail = "medium",
         ground: Annotated[int | None, Field(description="Colour for the rest of that surface; empty keeps what is there")] = None,
         variant: Annotated[int, Field(description="Another number gives other streaks of the same kind")] = 1,
         view: View | None = None, preview: Preview = False,
@@ -356,7 +359,7 @@ def build(session: Session) -> MCPServer:
         """Paint ragged streaks that follow the relief by themselves, on all sides at once: folds of cloth, barbs of a feather,
         hair, bark. One call does a whole coat. To change them, undo first and call it again: a second call streaks what is left.
         Do not touch them up afterwards."""
-        return answer(session.streak(colors, shares, only_over, width_mm, length_mm, place, parts, detail, ground, variant, preview, view), view)
+        return answer(session.streak(colors, shares, only_over, width_mm, length_mm, place, parts, things, detail, ground, variant, preview, view), view)
 
     @tool
     def finish_unpainted(view: View | None = None, preview: Preview = False) -> list:

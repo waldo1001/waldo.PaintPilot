@@ -57,6 +57,12 @@ def test_mcp_over_stdio_paints_a_project(tmp_path):
             wrong, text = await call("smart_fill", view=view["view"], thing="", points=point, color=77)
             assert wrong.is_error and "palette" in text
             await call("save_project")
+            await client.call_tool("name_thing", {"name": "side", "detail": "medium", "parts": [1]})
+            streaks = {"colors": [2], "shares": [0.3], "only_over": [0], "width_mm": 1.5, "length_mm": 12}
+            missing, text = await call("streak", things=["coat"], **streaks)
+            assert missing.is_error and 'nothing called "coat". Known: side.' in text
+            _, named = await call("streak", things=["side"], **streaks)
+            assert named["changed_mm2"] > 0 and "warning" not in named
 
     anyio.run(drive)
     saved = project3.read(path)
