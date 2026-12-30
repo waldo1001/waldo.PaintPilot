@@ -253,6 +253,10 @@ class Session(PartTools, Aftercare):
             operation.palette = [before, after] if before != after else None
             return {"operation": operation.number, "changed_triangles": len(changed)}
 
+    def _palette_now(self) -> list:
+        """A copy of the colours and mixes."""
+        return [list(self.palette.colors), [dict(m) for m in self.palette.mixes]]
+
     def _set_palette(self, wanted: list, other: list) -> None:
         """Colours and mixes of one side of an operation. Mixes that were made since stay."""
         colors, mixes = wanted
@@ -850,7 +854,9 @@ class Session(PartTools, Aftercare):
                 operation = self.done.pop()
                 operation.redo = [self.paint.apply(c) for c in reversed(operation.inverse)][::-1]
                 if operation.palette:
+                    now = self._palette_now()  # Redo brings back what is there now, also what was changed since
                     self._set_palette(*operation.palette)
+                    operation.palette = [operation.palette[0], now]
                 self.undone.append(operation)
                 names.append(f"{operation.number}: {operation.text}")
             if names:
@@ -866,7 +872,9 @@ class Session(PartTools, Aftercare):
                 operation = self.undone.pop()
                 operation.inverse = [self.paint.apply(c) for c in operation.redo]
                 if operation.palette:
+                    now = self._palette_now()  # and the next Undo what is there now
                     self._set_palette(*operation.palette[::-1])
+                    operation.palette = [now, operation.palette[1]]
                 self.done.append(operation)
                 names.append(f"{operation.number}: {operation.text}")
             if names:

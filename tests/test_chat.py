@@ -519,3 +519,79 @@ def test_recorded_is_remembered(chest):
     assert look_of(again) == seen[2]  # colours too, after a restart
     again.redo()
     assert look_of(again) == seen[3]
+
+
+def remembered(chest):
+    """The example as it comes back after a restart."""
+    memory.write(chest.session, chest.talk)
+    again = Session()
+    again.open(example.ready())
+    memory.recall(again, chats.Chat(again))
+    return again
+
+
+def test_redo_keeps_a_mix_made_after_a_played_answer(chest):
+    session = chest.session
+    session.define_mix([(1, 0.5), (2, 0.5)])
+    play(chest, 0)  # the recording has no mixes
+    assert session.define_mix([(3, 0.5), (4, 0.5)])["id"] == 6
+    session.fill_all(6)
+    seen = look_of(session)
+    session.undo(2)
+    session.redo(2)
+    assert look_of(session) == seen
+
+
+def test_redo_keeps_a_filament_changed_after_a_played_answer(chest):
+    session = chest.session
+    play(chest, 2)  # the ghost chest loads other filaments
+    session.set_toolhead_color(5, "#00FF00")
+    seen = look_of(session)
+    session.undo()
+    assert session.palette.colors == list(example.COLORS)
+    session.redo()
+    assert look_of(session) == seen
+
+
+def test_undo_keeps_a_filament_changed_before_redo(chest):
+    session = chest.session
+    play(chest, 2)  # the ghost chest loads other filaments
+    session.undo()
+    session.set_toolhead_color(5, "#00FF00")
+    seen = look_of(session)
+    session.redo()
+    assert look_of(session) == recorded(2)
+    session.undo()
+    assert look_of(session) == seen
+
+
+def test_redo_keeps_the_colours_of_several_played_answers(chest):
+    session = chest.session
+    for step in range(3):
+        session.set_toolhead_color(5, f"#0000{step}0")  # so that every step has colours of its own to put back
+        play(chest, step)
+    session.set_toolhead_color(5, "#00FF00")
+    seen = look_of(session)
+    session.undo(3)
+    session.redo(3)
+    assert look_of(session) == seen
+
+
+def test_redo_and_undo_keep_colours_after_a_restart(chest):
+    session = chest.session
+    play(chest, 2)
+    session.set_toolhead_color(5, "#00FF00")
+    played = look_of(session)
+    session.undo()
+    again = remembered(chest)
+    again.redo()
+    assert look_of(again) == played
+
+    session.redo()
+    session.undo()
+    session.set_toolhead_color(5, "#FF00FF")
+    by_hand = look_of(session)
+    session.redo()
+    again = remembered(chest)
+    again.undo()
+    assert look_of(again) == by_hand
