@@ -1,8 +1,8 @@
 ---
 issue: 77
 title: The page shows at once that a message was sent
-status: draft
-approved:
+status: approved
+approved: 2026-12-31, by waldo in the chat with Claude, who asked "Do you approve spec 0077 as written?": "yes"
 depends: []
 ---
 
@@ -90,7 +90,7 @@ In headless Chrome, 1280 and 800 pixels wide, with 4 marked spots, a long text a
 
 - The page says at once that it is busy, with the long line about the first time, and *Send* waits: waldo in the chat with Claude, 2026-12-31, after his first message seemed to do nothing: "yes, make the issue and the short spec".
 
-Proposed by Claude, to be approved with the spec:
+Proposed by Claude, approved with the spec:
 
 - `Sending...` first, and the long line only after 2 seconds. Otherwise every normal message flashes a sentence about minutes.
 - No *Stop* during the preparation: it cannot be broken off safely without a change to the server.
