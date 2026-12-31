@@ -107,9 +107,10 @@ def test_a_link_that_points_nowhere_is_refused(tmp_path, monkeypatch):
         os.symlink(nowhere, beside(session))
     except OSError:
         pytest.skip("links cannot be made here")
+    made = os.readlink(beside(session))  # not always as given: Windows puts \\?\ in front
     runs = slicing(monkeypatch)
     assert taken(beside(session)) in refusal(session, gcode_path=beside(session))
-    assert runs == [] and os.readlink(beside(session)) == nowhere and not os.path.exists(nowhere)
+    assert runs == [] and os.readlink(beside(session)) == made and not os.path.exists(nowhere)
 
 
 def test_a_failed_slice_leaves_no_file(tmp_path, monkeypatch):
