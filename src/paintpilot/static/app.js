@@ -414,7 +414,7 @@ async function clickSentence({ text, step }) {
     const play = () => chat({ do: 'play', step });
     // Without Claude Code it is played, also when it turns out to be gone only now: no window for that.
     if (!ready) await play();
-    else await chat({ do: 'send', text, spots: [], pictures: [], model: $('model').value, pace: $('pace').value, camera: cameraData() }, undefined, play);
+    else await chat({ do: 'send', text, spots: [], pictures: [], model: $('model').value, pace: $('pace').value || undefined, camera: cameraData() }, undefined, play);
   } finally {
     clicking = false;
     showQuick();
@@ -818,7 +818,7 @@ $('files').onchange = () => { addPictures([...$('files').files]); $('files').val
 
 async function send() {
   const sent = { spots: [...spots], pictures: [...pictures] };
-  const body = { do: 'send', text: $('text').value, pictures: sent.pictures, model: $('model').value, pace: $('pace').value, camera: cameraData(), spots: spots.map(({ pin, ...s }) => s) };
+  const body = { do: 'send', text: $('text').value, pictures: sent.pictures, model: $('model').value, pace: $('pace').value || undefined, camera: cameraData(), spots: spots.map(({ pin, ...s }) => s) };
   await chat(body, () => {
     // Only what was sent: he can have gone on meanwhile, after closing the window.
     if ($('text').value === body.text) $('text').value = '';
@@ -968,7 +968,7 @@ function showLibrary({ filaments, looks }) {
       element('option', { value: '' }, 'Load in'), ...palette.filter((p) => p.kind === 'toolhead').map((p) => element('option', { value: p.id }, `Toolhead ${p.id}`))),
     element('button', { title: `Remove ${f.name}`, onclick: async () => showLibrary(await operate('remove_filament', { name: f.name }) || {}) }, '×'))) : [element('small', {}, 'Enter the spools you own. The chat then proposes only those.')]));
   if (looks) $('looks').replaceChildren(...(looks.length ? looks.map((name) => element('div', { className: 'line spool' }, element('span', {}, name),
-    element('button', { title: 'Paint the open model with these colours, in the chat', onclick: async () => { turnTo('chat'); if (await chat({ do: 'send', text: '', look: name, model: $('model').value, pace: $('pace').value, camera: cameraData() })) $('talk').scrollTop = $('talk').scrollHeight; } }, 'Paint this model like it'),
+    element('button', { title: 'Paint the open model with these colours, in the chat', onclick: async () => { turnTo('chat'); if (await chat({ do: 'send', text: '', look: name, model: $('model').value, pace: $('pace').value || undefined, camera: cameraData() })) $('talk').scrollTop = $('talk').scrollHeight; } }, 'Paint this model like it'),
     element('button', { title: `Remove ${name}`, onclick: async () => showLibrary(await operate('remove_look', { name }) || {}) }, '×'))) : [element('small', {}, 'Save the colours of a finished part, then give another part of the same kit the same look.')]));
 }
 $('addSpool').onclick = async () => { const done = await operate('add_filament', { name: $('spoolName').value, color: $('spoolColor').value }); if (done) { $('spoolName').value = ''; showLibrary(done); } };
