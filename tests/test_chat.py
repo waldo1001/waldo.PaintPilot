@@ -1362,6 +1362,19 @@ def test_another_project_is_not_gone_on_with(app, monkeypatch, tmp_path):
     assert not goes_on(app, starts)
 
 
+def test_another_project_is_not_gone_on_with_when_nothing_was_painted(app, monkeypatch, tmp_path):
+    """Both projects are then as they were opened: only the project itself differs."""
+    other = write_project3(tmp_path / "b.3mf", [cube(cells=2)])
+    starts = painting(monkeypatch, app)
+    measuring(monkeypatch, app, (10.0, 0.0), also=lambda: half_looked(app))
+    in_the_rounds(app, tmp_path, "break")
+    whole(app)
+    assert done(app)[1]["limit"] == "trouble"
+    app.session.open(other)
+    half_looked(app)
+    assert not goes_on(app, starts)
+
+
 def test_a_conversation_lost_when_going_on(app, monkeypatch, tmp_path):
     starts, job = limited(monkeypatch, app, tmp_path)
     job()

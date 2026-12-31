@@ -180,19 +180,19 @@ def test_a_memory_without_a_pace(path, pace):
 def test_a_limit_from_the_memory_starts_again(path, tmp_path):
     program = stand_in(tmp_path)
 
-    def told():
+    def runs():
         log = tmp_path / "told.jsonl"
         return log.read_text(encoding="utf-8").splitlines() if log.exists() else []
 
     def finish(session, chat):
         """The text the agent gets first."""
-        number = len(told())
+        number = len(runs())
         chat.send("", [], None, whole=True)
         for _ in range(200):
             if not chat.busy:
                 break
             time.sleep(0.05)
-        return json.loads(told()[number])["content"][-1]["text"]
+        return json.loads(runs()[number])["content"][-1]["text"]
 
     session, chat, _ = opened(path)
     chat.agent = chats.Claude(str(program))
