@@ -74,13 +74,13 @@
   #printerBox { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:min(420px,90%); box-sizing:border-box; display:grid; gap:10px; background:#20242a; padding:18px; border-radius:12px; box-shadow:0 8px 40px #0006; z-index:5; } #printerBox[hidden] { display:none; } #printerBox p { margin:0; color:#aab2bd; } #printerBox label { display:grid; grid-template-columns:70px 1fr; align-items:center; } #printerBox select { min-width:0; } #printerGo { background:#ff8a1f; color:#111; border-color:#ff8a1f; font-weight:600; }
   #browseBox { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:min(560px,94%); max-height:calc(100% - 16px); overflow:auto; display:grid; grid-template-columns:minmax(0,1fr); gap:10px; background:#20242a; padding:18px; border-radius:12px; box-shadow:0 8px 40px #0006; z-index:5; } #browseBox label { display:grid; grid-template-columns:1fr; gap:4px; margin:0; } #browseBox p { margin:0; color:#aab2bd; overflow-wrap:anywhere; } #browseBox p:empty { display:none; }
   #places { display:contents; } #entries { list-style:none; margin:0; padding:2px; max-height:50vh; overflow:auto; } #entries li { margin-bottom:4px; } #entries button { display:flex; gap:8px; align-items:center; width:100%; text-align:left; } #entries span.name { flex:1; min-width:0; overflow-wrap:anywhere; }
-  #handBox { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:min(460px,94%); max-height:calc(100% - 16px); overflow:auto; display:grid; grid-template-columns:minmax(0,1fr); gap:10px; background:#20242a; padding:18px; border-radius:12px; box-shadow:0 8px 40px #0006; z-index:5; } #handBox p { margin:0; color:#aab2bd; } #handBox p:empty { display:none; } #handBox ol { margin:0; padding-left:20px; } #handCopy { background:var(--on); color:#1b1206; border-color:var(--on); font-weight:600; }
+  #handBox { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:min(460px,94%); max-height:calc(100% - 16px); overflow:auto; display:grid; grid-template-columns:minmax(0,1fr); gap:10px; background:#20242a; padding:18px; border-radius:12px; box-shadow:0 8px 40px #0006; z-index:5; } #handBox p { margin:0; color:#aab2bd; } #handBox p:empty { display:none; } #handBox #handLook { color:#ffb4ad; font-weight:600; } #handBox #handLook[hidden] { display:none; } #handBox ol { margin:0; padding-left:20px; } #handCopy { background:var(--on); color:#1b1206; border-color:var(--on); font-weight:600; }
   #review { position:absolute; left:50%; bottom:14px; transform:translateX(-50%); display:flex; gap:6px; align-items:center; background:#20242af2; padding:7px 8px 7px 13px; border-radius:10px; white-space:nowrap; } #reviewText { margin-right:6px; }
   .pin.doubt { width:46px; height:46px; margin:-23px 0 0 -23px; background:none; }
   #quick { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px; } #quick button { padding:2px 9px; font-size:12px; border-radius:12px; } #quick .name { border-style:dashed; color:var(--soft); }
   #quick button.sentence { text-align:left; } #quick button.sentence:first-child { border-color:var(--on); } #quick button[aria-disabled=true] { opacity:.5; cursor:default; }
   #print.example section:not(#noPrint) { display:none; } #print:not(.example) #noPrint { display:none; }
-  #changesFound .good { color:#4ade80; } #changesFound .bad { color:#ffb4ad; font-weight:600; }
+  #changes .good { color:#4ade80; overflow-wrap:anywhere; } #changes .bad { color:#ffb4ad; font-weight:600; overflow-wrap:anywhere; }
   .photo { padding:0; border-radius:6px; overflow:hidden; margin:0 6px 7px 0; vertical-align:middle; } .photo img { display:block; height:52px; } .said img { display:block; max-width:100%; border-radius:6px; margin-bottom:6px; }
   .said .doubts { border-color:var(--on); }
   body.drop:not(.empty)::after { content:"Drop a picture to paint from"; position:fixed; inset:12px; border:3px dashed var(--on); border-radius:14px; display:grid; place-items:center; background:#17191dd0; font-size:22px; pointer-events:none; }
@@ -120,6 +120,7 @@
   <div id="handBox" role="dialog" aria-labelledby="handTitle" hidden><h1 id="handTitle">Open it in PrusaSlicer 3.0</h1>
     <p id="handSaved">The paint is saved.</p><p id="handTrouble"></p>
     <ol><li>Copy the path.</li><li>In PrusaSlicer 3.0, choose File, Open project.</li><li id="handLast"></li></ol>
+    <p id="handLook" hidden>Only look there: do not slice, export or save. Make the G-code in the Print tab.</p>
     <input type="text" id="handPath" aria-label="Path of the project" readonly spellcheck="false">
     <div class="row"><button id="handCopy">Copy the path</button><button id="handShow">Show in folder</button><button id="handClose">Close</button></div>
     <p id="handNote" role="status"></p>
@@ -157,7 +158,10 @@
   </div>
   <div class="page" id="print" hidden>
     <section id="noPrint"><p>The example has no printer settings. Open a model of your own to print.</p></section>
-    <section id="changes" hidden><h2>Colour changes</h2><div id="changesFound"></div></section>
+    <section id="changes" hidden><h2>Colour changes</h2>
+      <div id="make" hidden><p class="bad">Do not slice this model in the PrusaSlicer window. PrusaSlicer 3.0 beta 1 deletes the colour changes there, and it would print in the wrong colours.</p>
+        <button id="makeGcode">Make the G-code</button><div id="made"></div></div>
+      <div id="changesFound"></div></section>
     <section><h2>Time and filament</h2><button id="slice">Check the print</button><div id="report"></div></section>
     <section><h2>Large areas in a mix</h2><div id="mixedFound"></div></section>
     <section><h2>Details too small to print</h2><button id="thin">Look for them</button><div id="thinFound"></div></section>

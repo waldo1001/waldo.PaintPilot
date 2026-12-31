@@ -287,3 +287,22 @@ def test_the_rules_keep_mixes_for_details():
     rules = mcp_server.INSTRUCTIONS
     assert "large_mixes in paint_stats" in rules and "150 mm2" in rules
     assert "mixes for shades between them" not in rules
+
+
+def test_the_ai_is_told_where_to_make_the_print_file(tmp_path):
+    session = Session()
+    session.open(write_project3(tmp_path / "a.3mf", [cube(20, cells=20)]))
+    server = mcp_server.build(session)
+    sentence = "Tell the user to use Make the G-code in the Print tab. The PrusaSlicer window deletes the colour changes."
+
+    def call(tool, **arguments):
+        return json.loads(anyio.run(server.call_tool, tool, arguments).content[0].text)
+
+    assert "print_with" not in call("save_project")
+    added = call("add_color_change", toolhead=4, color="#1B1B1D", extra="later")
+    assert added["print_with"] == sentence
+    assert "print_with" not in call("save_project")  # nothing has the colour yet, so the file has no change
+    session.height_band(-1, 6, 4)
+    session.height_band(13, 30, added["id"])
+    assert call("save_project")["print_with"] == sentence
+    assert sentence in mcp_server.INSTRUCTIONS

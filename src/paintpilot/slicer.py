@@ -372,8 +372,9 @@ class _ColourChanges:
             self.told = None
 
 
-def print_report(project: str) -> dict:
-    """Slice in the background; time, filament per toolhead, and what of it goes into the wipe tower."""
+def print_report(project: str, keep: str | None = None) -> dict:
+    """Slice in the background; time, filament per toolhead, and what of it goes into the wipe tower.
+    With ``keep`` the G-code is moved there."""
     with tempfile.TemporaryDirectory() as folder:
         target = os.path.join(folder, "check.gcode")
         _slice(project, target)
@@ -408,6 +409,8 @@ def print_report(project: str) -> dict:
         for i, weight in enumerate(grams):
             share = max(wasted.get(i, 0.0), 0.0) / used[i] if used.get(i, 0) > 0 else 0.0
             rows.append({"toolhead": i + 1, "grams": weight, "tower_grams": round(weight * min(share, 1.0), 1), "changes": changes.get(i, 0)})
+        if keep:
+            shutil.move(target, keep)
         return {"time": next((v for k, v in told.items() if k.startswith("estimated")), "?"), "toolheads": rows,
                 "grams": round(sum(grams), 1), "tower_grams": round(sum(r["tower_grams"] for r in rows), 1),
                 "changes": sum(changes.values()), "cost": round(sum(cost), 2) if cost else None, "changes_of_colour": swaps.found}

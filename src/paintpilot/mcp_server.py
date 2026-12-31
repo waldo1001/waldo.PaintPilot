@@ -16,6 +16,8 @@ from pydantic import BaseModel, Field
 from . import __version__, example, library, printers, slicer
 from .session import PaintError, Session
 
+PRINT_WITH = "Tell the user to use Make the G-code in the Print tab. The PrusaSlicer window deletes the colour changes."
+
 INSTRUCTIONS = """\
 PaintPilot paints 3D models for multi-toolhead printing, inside a PrusaSlicer 3.0 project (.3mf).
 
@@ -101,6 +103,7 @@ Colours:
   sentence: which toolhead, which two colours, at about what height. Call add_color_change only after he says yes. Never put it in by yourself.
 - When a mix is in the way, say which thing that is, and propose a plain colour for it.
 - After that, look at color_changes in paint_stats: trouble must be empty.
+- When the model has a colour change: Tell the user to use Make the G-code in the Print tab. The PrusaSlicer window deletes the colour changes.
 - Colours on the screen are predictions. A mix can look different in plastic; say so once, not every time.
 
 Three kinds of paint:
@@ -278,7 +281,7 @@ def build(session: Session) -> MCPServer:
     @tool
     def add_color_change(toolhead: int, color: str, extra: Literal["first", "later"]) -> str:
         """Give a toolhead a second colour. The printer stops once and the user changes the filament. Only after the user agreed. Returns the palette number to paint with."""
-        return json.dumps(session.add_color_change(toolhead, color, extra))
+        return json.dumps({**session.add_color_change(toolhead, color, extra), "print_with": PRINT_WITH})
 
     @tool
     def remove_color_change(toolhead: int) -> str:
@@ -575,7 +578,10 @@ def build(session: Session) -> MCPServer:
     def save_project(path: str | None = None, overwrite_newer: bool = False) -> str:
         """Write the paint, mixes and toolhead colours into the project, or into a copy when path is given.
         The first time a file is replaced, the old one is kept next to it."""
-        return json.dumps(session.save(path, overwrite_newer))
+        out = session.save(path, overwrite_newer)
+        if any(row["z"] is not None for row in session.color_changes()):
+            out["print_with"] = PRINT_WITH
+        return json.dumps(out)
 
     @tool
     def import_v2_paint(path: str, copy_colors: bool = True) -> str:

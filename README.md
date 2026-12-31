@@ -93,6 +93,9 @@ browser with a chat next to it. You can open an STL, an OBJ or a PrusaSlicer 3.0
   change the filament. The chat proposes it when a large thing needs a colour that no toolhead has, and adds it only after you say yes. The *Print*
   tab lists what to load at the start and where it stops, and *Check the print* says whether the change is in the right toolhead. Saving is refused
   while the two colours overlap in height. For printers with separate toolheads, one change per toolhead. No change was tried on a real printer yet.
+- **Do not slice a model with a colour change in the PrusaSlicer window**: PrusaSlicer 3.0 beta 1 deletes the changes there, and it would print
+  in the wrong colours. Press *Make the G-code* in the *Print* tab. PaintPilot slices the saved project itself, checks the changes, and puts a
+  text G-code beside the project. It never writes over a file: a taken name gets a number. Open the model in PrusaSlicer only to look at it.
 - *Take this back* puts the model back as it was before that message, later changes included. Nothing is written to the file until you press *Save*.
 - *Before / after* puts a line over the model that you can drag: the old paint left, the new paint right. Compare with your last
   message, an earlier one, or the file as you opened it.

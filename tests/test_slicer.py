@@ -100,6 +100,22 @@ def test_the_colour_change_is_in_its_own_toolhead(tmp_path):
     assert result["changes_of_colour"] == [{"toolhead": 4, "z": change["z"], "color": "#1B1B1D", "active": 4}]
 
 
+def test_the_kept_file_has_the_change(tmp_path):
+    session = Session()
+    session.create(write_stl(tmp_path / "cube.stl", *cube(cells=20)), str(tmp_path / "cube.3mf"), printer=slicer.XL5)
+    number = session.add_color_change(4, "#1B1B1D", "later")["id"]
+    session.fill_all(1)
+    session.height_band(-1, 6, 4)
+    session.height_band(13, 30, number)
+    session.save()
+    [change] = session.color_changes()
+    kept = tmp_path / "kept.gcode"
+    report = slicer.print_report(session.project.path, str(kept))
+    lines = kept.read_text(encoding="utf-8").splitlines()
+    assert sum(line.startswith("M600") for line in lines) == 1
+    assert report["changes_of_colour"] == [{"toolhead": 4, "z": change["z"], "color": "#1B1B1D", "active": 4}]
+
+
 @pytest.mark.parametrize("dz", [-5.0, 0.0, 0.3])
 def test_the_change_is_right_where_the_file_has_the_object(tmp_path, dz):
     """Sunk into the bed, on it, and floating a little: slice as PrusaSlicer's window does, without dropping it."""
