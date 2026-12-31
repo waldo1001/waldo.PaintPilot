@@ -101,7 +101,8 @@ def save_look(session, name: str) -> list[str]:
             session.picture(shot, grid=False).save(data, "JPEG", quality=85)
             session.cameras.pop(shot), session.styles.pop(shot), session.frames.pop(shot, None)
             pictures.append(base64.b64encode(data.getvalue()).decode())
-        used = [e for e in session.palette.entries() if e["kind"] == "toolhead" or shares.get(e["id"])]
+        # A look has no second colours: those depend on the heights of one model.
+        used = [e for e in session.palette.entries() if e["kind"] == "toolhead" or (e["kind"] != "later" and shares.get(e["id"]))]
         _write(_place(name), {
             "name": name, "toolheads": list(session.palette.colors), "pictures": pictures,
             "colors": [{**e, "percent": shares.get(e["id"], 0)} for e in used],

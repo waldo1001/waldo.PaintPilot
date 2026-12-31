@@ -18,10 +18,10 @@ class Aftercare:
 
     # ------------------------------------------------------------ checking a job
 
-    def check(self, operation: int, colors: list[str], mixes: list[dict]) -> dict:
+    def check(self, operation: int, colors: list[str], mixes: list[dict], later=()) -> dict:
         """Compare with the paint after ``operation``: repair what was clearly missed, and list what may be wrong."""
         with self.lock:
-            states, leaves, _ = self.as_it_was(operation, colors, mixes)
+            states, leaves, _ = self.as_it_was(operation, colors, mixes, later)
             places = leftovers.find(self, states, leaves)
             missed = [p for p in places if p.kind == "missed" and not p.thing]
             doubts = self._doubts([p for p in places if p.kind != "missed" or p.thing])
@@ -53,7 +53,8 @@ class Aftercare:
         size = np.bincount(label[used], weights=area[used], minlength=count)
         color = np.zeros(count, np.int64)
         color[label[used]] = np.concatenate([states, leaves.state])[used]
-        large = np.flatnonzero((color > self.palette.tools) & (size >= LARGE_MIX))
+        mixes = [m["id"] for m in self.palette.mixes]  # a second colour is a plain filament, not a mix
+        large = np.flatnonzero(np.isin(color, mixes) & (size >= LARGE_MIX))
         return [(int(color[i]), float(size[i])) for i in large[np.argsort(-size[large], kind="stable")]]
 
     def _links_of(self, states, leaves):
@@ -215,7 +216,7 @@ class Aftercare:
                 raise PaintError("Give two to four variations")
             ready = []
             for spec in variations:
-                palette = Palette(self.palette.colors, self.palette.filaments, self.palette.mixes)
+                palette = Palette(self.palette.colors, self.palette.filaments, self.palette.mixes, self.palette.later)
                 fits: list[dict] = []
                 inverse = self._vary(spec, palette, fits)
                 try:
@@ -242,7 +243,7 @@ class Aftercare:
             if not 0 <= number < len(ready):
                 raise PaintError("That variation is not there any more: the paint changed since.")
             name, spec = ready[number]["name"], ready[number]["spec"]
-            palette = Palette(self.palette.colors, self.palette.filaments, self.palette.mixes)
+            palette = Palette(self.palette.colors, self.palette.filaments, self.palette.mixes, self.palette.later)
             # Do it, take it back while keeping the steps, and commit those: then it can be undone.
             changes = [self.paint.apply(c) for c in reversed(self._vary(spec, palette, []))][::-1]
             self.palette.colors, self.palette.mixes = palette.colors, palette.mixes

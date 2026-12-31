@@ -4,6 +4,7 @@ For users. The newest version is on top; the release page shows the same text.
 
 ## Unreleased
 
+- More solid colours than toolheads: a toolhead can print one colour below a height and another above it. PaintPilot proposes it in the chat, shows both colours, and lists in the Print tab when to change the filament. For printers with separate toolheads.
 - Large surfaces get a plain filament, and colour mixes are kept for small details: a mix prints as thin stripes. The chat and the Print tab say when a large area is in a mix.
 - Dropping a model or a picture on the start screen now says what to do instead.
 - Setting up the chat is easier: the window shows how to install Claude Code, opens the sign-in for you, and sees when it is ready.

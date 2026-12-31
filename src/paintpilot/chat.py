@@ -68,7 +68,8 @@ STEPS = {
     "show_regions": "Finding the parts", "streak": "Painting streaks", "match_color": "Working out the colour", "define_mix": "Mixing a colour",
     "set_toolhead_color": "Changing a filament colour", "list_palette": "Looking at the colours", "paint_stats": "Measuring",
     "undo": "Taking a step back", "save_project": "Saving", "find_half_painted": "Checking the work", "find_odd_parts": "Checking the work",
-    "find_patches": "Looking for missed spots", "show_variations": "Making variations", "name_thing": "Remembering names", "list_filaments": "Looking at your filaments", "study_picture": "Studying the picture",
+    "color_change_options": "Looking for a free toolhead", "add_color_change": "Adding a colour change",
+    "remove_color_change": "Taking a colour change away", "find_patches": "Looking for missed spots", "show_variations": "Making variations", "name_thing": "Remembering names", "list_filaments": "Looking at your filaments", "study_picture": "Studying the picture",
 }
 
 
@@ -302,7 +303,7 @@ class Chat:
             with self.session.lock:
                 before = {**self.session.moment(), "operation": self.session.operations}
                 states = np.frombuffer(base64.b64decode(kept["states"]), "<i2")
-                self.session.put_paint(f"Recorded: {kept['say']}", states, kept["trees"], kept["colors"], kept["mixes"])
+                self.session.put_paint(f"Recorded: {kept['say']}", states, kept["trees"], kept["colors"], kept["mixes"], kept.get("later", ()))
                 self._seen()
             number = len(self.messages) + 1
             self.messages.append({"id": number, "who": "you", "text": kept["say"], "spots": [], "before": before, "back": False, "pictures": []})

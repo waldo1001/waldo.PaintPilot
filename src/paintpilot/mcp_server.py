@@ -96,6 +96,11 @@ Colours:
   replace); the whole thing follows, and nothing is painted again. Otherwise make a new mix and recolour only that thing.
 - set_toolhead_color says which filament is LOADED. It changes everything painted with that toolhead. Only use it when the user says which
   filament he loads or agrees to swap one.
+- More solid colours than toolheads: a toolhead can print one colour below a height and another above it. The printer stops there and the user changes the
+  filament. When a large thing needs a colour that no toolhead has, call color_change_options with the heights of that thing. When a toolhead fits, PROPOSE it in one
+  sentence: which toolhead, which two colours, at about what height. Call add_color_change only after he says yes. Never put it in by yourself.
+- When a mix is in the way, say which thing that is, and propose a plain colour for it.
+- After that, look at color_changes in paint_stats: trouble must be empty.
 - Colours on the screen are predictions. A mix can look different in plastic; say so once, not every time.
 
 Three kinds of paint:
@@ -264,6 +269,21 @@ def build(session: Session) -> MCPServer:
     def set_toolhead_color(toolhead: int, color: str) -> str:
         """Tell the project which filament colour (#RRGGBB) is loaded in a toolhead."""
         return json.dumps(session.set_toolhead_color(toolhead, color))
+
+    @tool
+    def color_change_options(z_from: float, z_to: float) -> str:
+        """Which toolheads could print something between these heights (mm) in an extra colour, by changing their filament during the print. Paints nothing."""
+        return json.dumps(session.color_change_options(z_from, z_to))
+
+    @tool
+    def add_color_change(toolhead: int, color: str, extra: Literal["first", "later"]) -> str:
+        """Give a toolhead a second colour. The printer stops once and the user changes the filament. Only after the user agreed. Returns the palette number to paint with."""
+        return json.dumps(session.add_color_change(toolhead, color, extra))
+
+    @tool
+    def remove_color_change(toolhead: int) -> str:
+        """Take the second colour of a toolhead away. Repaint what has it first."""
+        return json.dumps(session.remove_color_change(toolhead))
 
     @tool
     def render_view(
@@ -548,8 +568,8 @@ def build(session: Session) -> MCPServer:
 
     @tool
     def paint_stats() -> str:
-        """Area, share, facet count and height range per colour, large areas that are in a mix, and the list of operations."""
-        return json.dumps({**session.stats(), "large_mixes": session.large_mixes(), "operations": session.log()[-40:]})
+        """Area, share, facet count and height range per colour, large areas that are in a mix, the colour changes during the print, and the list of operations."""
+        return json.dumps({**session.stats(), "large_mixes": session.large_mixes(), "color_changes": session.color_changes(), "operations": session.log()[-40:]})
 
     @tool
     def save_project(path: str | None = None, overwrite_newer: bool = False) -> str:

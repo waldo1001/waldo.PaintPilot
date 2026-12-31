@@ -88,7 +88,8 @@ def write(session: Session, chat=None) -> str | None:
         head = {
             "format": FORMAT, "path": path, "triangles": len(session.paint.states), "operations": session.operations, "rows": rows,
             "saved_at": session.saved_at, "saved_paint": session.saved_paint, "names": session.names, "first": session.first,
-            "colors": session.palette.colors, "mixes": session.palette.mixes, "settings_changed": session.settings_changed,
+            "colors": session.palette.colors, "mixes": session.palette.mixes, "later": session.palette.later,
+            "settings_changed": session.settings_changed,
             "unsaved": session.unsaved(),
         }
         if head["unsaved"]:  # only then does the project file not hold the paint of now
@@ -143,6 +144,7 @@ def recall(session: Session, chat=None) -> dict:
                     session.paint.apply(unsaved_paint)
                     session.paint._changed()
                     session.palette.colors, session.palette.mixes, session.settings_changed = colors, mixes, settings
+                    session.palette.later = head.get("later", [])  # a memory from before 0063 has none
                 session.as_opened = session.moment()
                 session._frames_stale()
                 session.version += 1

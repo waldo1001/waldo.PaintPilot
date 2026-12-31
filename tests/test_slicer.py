@@ -84,3 +84,16 @@ def test_gcode_prints_the_painted_colours(painted):
     assert max(len(run) for run in re.findall(r"2+|4+", "".join(str(int(t)) for t in order))) <= 2
     front = np.abs(walls[:, 1] - low[1]) < 0.4
     assert 5 in walls[front, 3]
+
+
+def test_the_colour_change_is_in_its_own_toolhead(tmp_path):
+    session = Session()
+    session.create(write_stl(tmp_path / "cube.stl", *cube(cells=20)), str(tmp_path / "cube.3mf"), printer=slicer.XL5)
+    number = session.add_color_change(4, "#1B1B1D", "later")["id"]
+    session.fill_all(1)
+    session.height_band(-1, 6, 4)
+    session.height_band(13, 30, number)
+    session.save()
+    [change] = session.color_changes()
+    result = slicer.slice_check(session.project.path)
+    assert result["changes_of_colour"] == [{"toolhead": 4, "z": change["z"], "color": "#1B1B1D", "active": 4}]

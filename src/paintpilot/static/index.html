@@ -79,6 +79,7 @@
   #quick { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px; } #quick button { padding:2px 9px; font-size:12px; border-radius:12px; } #quick .name { border-style:dashed; color:var(--soft); }
   #quick button.sentence { text-align:left; } #quick button.sentence:first-child { border-color:var(--on); } #quick button[aria-disabled=true] { opacity:.5; cursor:default; }
   #print.example section:not(#noPrint) { display:none; } #print:not(.example) #noPrint { display:none; }
+  #changesFound .good { color:#4ade80; } #changesFound .bad { color:#ffb4ad; font-weight:600; }
   .photo { padding:0; border-radius:6px; overflow:hidden; margin:0 6px 7px 0; vertical-align:middle; } .photo img { display:block; height:52px; } .said img { display:block; max-width:100%; border-radius:6px; margin-bottom:6px; }
   .said .doubts { border-color:var(--on); }
   body.drop:not(.empty)::after { content:"Drop a picture to paint from"; position:fixed; inset:12px; border:3px dashed var(--on); border-radius:14px; display:grid; place-items:center; background:#17191dd0; font-size:22px; pointer-events:none; }
@@ -155,6 +156,7 @@
   </div>
   <div class="page" id="print" hidden>
     <section id="noPrint"><p>The example has no printer settings. Open a model of your own to print.</p></section>
+    <section id="changes" hidden><h2>Colour changes</h2><div id="changesFound"></div></section>
     <section><h2>Time and filament</h2><button id="slice">Check the print</button><div id="report"></div></section>
     <section><h2>Large areas in a mix</h2><div id="mixedFound"></div></section>
     <section><h2>Details too small to print</h2><button id="thin">Look for them</button><div id="thinFound"></div></section>

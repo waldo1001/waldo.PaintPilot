@@ -135,6 +135,15 @@ def refused(error: Exception) -> JSONResponse:
     return JSONResponse({"error": str(error) or type(error).__name__, **needs}, 400)
 
 
+def _right(wanted: list[dict] | None, found: list[dict]) -> bool | None:
+    """Each colour change once, at its height and with its own toolhead active. None when there is nothing to say."""
+    if wanted is None or not (wanted or found):
+        return None
+    return len(found) == len(wanted) and all(
+        sum(f["toolhead"] == f["active"] == w["toolhead"] and f["z"] is not None and abs(f["z"] - w["z"]) < 1e-3 for f in found) == 1
+        for w in wanted)
+
+
 class PrintCheck:
     """Slices a copy of the project in the background, unsaved paint included."""
 
@@ -162,7 +171,11 @@ class PrintCheck:
                 with self.session.lock:
                     self.of = (self.session.opened, self.session.version)
                     self.session.write_copy(copy)
-                self.result = slicer.print_report(copy)
+                    # A project whose changes PaintPilot leaves alone has nothing to compare with.
+                    wanted = None if self.session.project.can_change else [r for r in self.session.color_changes() if r["z"] is not None]
+                report = slicer.print_report(copy)
+                right = _right(wanted, report.get("changes_of_colour", []))
+                self.result = report if right is None else {**report, "changes_right": right}
         except Exception as error:  # shown to the user
             self.error = str(error) or type(error).__name__
         finally:
@@ -191,6 +204,7 @@ def build(session: Session, chat=None, keeper=None, asked: str | None = None) ->
                 "project": {k: info[k] for k in ("path", "printer", "size_mm", "parts", "warnings")},
                 "mesh": f"{info['path']}:{session.opened}",
                 "palette": info["palette"],
+                "changes": session.color_changes(),
                 "log": session.log(),
                 "chat": chat is not None,
                 "example": sentences(),

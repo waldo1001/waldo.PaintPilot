@@ -15,6 +15,7 @@ let old = null, comparing = false, cut = 0.5, talked = [], wanted = 'last';  // 
 let choices = [], shownChoices = '', review = null, pictures = [], names = [];
 let page = 'hand', spots = [], chatVersion = null, canChat = false, stats = [];
 // The example: its three sentences while it is open, whether Claude Code can take them, and a click that is on its way.
+let changes = [];  // colour changes during the print: toolhead, z, from, to, trouble
 let sentences = null, exampleKey = null, claudeReady = null, clicking = false, said = [], working = false;
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -290,13 +291,23 @@ function element(tag, props = {}, ...children) {
 const nameOf = (path) => path.split(/[\\/]/).pop();  // Windows paths have backslashes
 const recipe = (parts) => parts.map((c) => `T${c.extruder ?? c.toolhead}${c.ratio ? ' ' + Math.round(c.ratio * 100) + '%' : ''}`).join(' + ');
 const swatch = (c, name = 'chip', title = '') => { const e = element('span', { className: name, title }); e.style.background = c; return e; };
+const mm = (z) => `${Number(z.toFixed(2))} mm`;
+
+// A toolhead with a colour change has two rows: up to the height, and from it.
+function paintName(p) {
+  if (p.id === 0) return 'Unpainted (erase)';
+  if (p.kind === 'later') return `Toolhead ${p.toolhead}, ${p.z === null ? 'second colour' : `from ${mm(p.z)}`}`;
+  if (p.kind !== 'toolhead') return `Mix ${p.id}: ${recipe(p.components)}`;
+  const change = changes.find((c) => c.toolhead === p.id && c.z !== null);
+  return change ? `Toolhead ${p.id}, up to ${mm(change.z)}` : `Toolhead ${p.id}`;
+}
 
 function showPalette() {
   const share = Object.fromEntries(stats.map((s) => [s.color, s.percent]));
   const rows = [...palette, { id: 0, color: '#969aa0', kind: 'erase' }];
-  $('strip').replaceChildren(...palette.map((p) => swatch(p.color, p.kind === 'toolhead' ? 'chip' : 'chip mix', `${p.kind === 'toolhead' ? 'Toolhead ' + p.id : 'Mix ' + p.id + ': ' + recipe(p.components)}, ${p.color}`)));
+  $('strip').replaceChildren(...palette.map((p) => swatch(p.color, p.components ? 'chip mix' : 'chip', `${paintName(p)}, ${p.color}`)));
   $('palette').replaceChildren(...rows.map((p) => {
-    const name = p.id === 0 ? 'Unpainted (erase)' : p.kind === 'toolhead' ? `Toolhead ${p.id}` : `Mix ${p.id}: ${recipe(p.components)}`;
+    const name = paintName(p);
     const b = element('button', { onclick: () => { color = p.id; showPalette(); }, title: p.filament || '' }, swatch(p.color), name, element('small', {}, share[p.id] ? share[p.id].toFixed(1) + '%' : ''));
     b.setAttribute('aria-pressed', color === p.id);
     const line = element('div', { className: 'line' }, b);
@@ -354,6 +365,7 @@ async function refresh() {
   await loadPaint();
   lastLog = state.log; await loadOld(lastLog); await loadChoices(state.variations);
   names = state.names; showQuick();
+  changes = state.changes;
   stats = state.stats; showPalette(); showLog(state.log); $('save').classList.toggle('unsaved', state.unsaved); $('save').title = state.unsaved ? 'There is paint that is not saved' : 'Everything is saved';
   if (follow && state.camera) {
     const c = state.camera;
@@ -361,6 +373,8 @@ async function refresh() {
   }
   version = state.version;
   showMixed();  // the model changed
+  if (printed) printed.old = true;
+  showChanges();
 }
 
 // ------------------------------------------------------------ the example
@@ -955,7 +969,27 @@ $('saveLook').onclick = async () => { const done = await operate('save_look', { 
 
 // ------------------------------------------------------------ before printing
 
+let printed = null;  // the last answer of Check the print
+
+// Above the time and filament, only when there is something to do during the print.
+function showChanges() {
+  const shown = changes.filter((c) => c.z !== null || c.trouble);
+  $('changes').hidden = !shown.length;
+  if (!shown.length) return;
+  const first = palette.filter((p) => p.kind === 'toolhead');
+  const right = printed?.result && !printed.old && !printed.busy ? printed.result.changes_right : undefined;
+  $('changesFound').replaceChildren(
+    element('p', {}, 'Load at the start:'),
+    ...first.map((p) => element('div', { className: 'line' }, swatch(p.color), `Toolhead ${p.id}`)),
+    ...shown.map((c) => c.trouble ? element('p', { className: 'bad' }, c.trouble)
+      : element('p', {}, `At ${mm(c.z)}: toolhead ${c.toolhead} from `, swatch(c.from, 'code', c.from), ' to ', swatch(c.to, 'code', c.to), '. The printer stops and waits for you.')),
+    ...(right === true ? [element('p', { className: 'good' }, 'Checked: the change is in the G-code, in the right toolhead.')] : []),
+    ...(right === false ? [element('p', { className: 'bad' }, 'Do not print this. PrusaSlicer puts the colour change in the wrong place. Please report it.')] : []));
+}
+
 async function showPrint(state) {
+  printed = state;
+  showChanges();
   $('slice').disabled = state.busy;
   if (state.busy) { $('report').textContent = 'Slicing in the background. A large model takes a minute or two; you can go on painting.'; setTimeout(async () => showPrint(await (await fetch('/api/print')).json()), 2000); return; }
   if (state.error) { $('report').textContent = state.error; return; }

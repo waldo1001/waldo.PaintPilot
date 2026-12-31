@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import tempfile
 import xml.etree.ElementTree as ET
@@ -59,6 +60,11 @@ class Project:
     printer: str
     mixes: list[dict]
     warnings: list[str]
+    later: list[dict] = field(default_factory=list)  # colour changes: {"toolhead", "color", "z"}
+    can_change: str = ""  # empty when colour changes are possible, else why not
+    layer_height: float = 0.2
+    first_layer: list[float] = field(default_factory=list)  # per toolhead, in mm
+    other_heights: list[float] = field(default_factory=list)  # of other custom G-code, such as a pause
 
 
 def _path_attribute(element: ET.Element) -> str | None:
@@ -77,6 +83,61 @@ def _number(value) -> int:
     if not isinstance(value, int):
         raise TypeError(f"{value!r} is not a whole number")
     return value
+
+
+COLOR_CHANGE = 0  # the "type" of custom G-code
+MODE_TOOLHEADS = 3  # a print with more toolheads; with another mode PrusaSlicer ignores a colour change
+ONE_NOZZLE = "This printer feeds one nozzle; colour changes are only supported with separate toolheads."
+UNKNOWN_CHANGES = "The project has colour changes that PaintPilot does not know. They stay as they are."
+
+
+def _millimetres(value, layer: float) -> float:
+    """A height setting: a number, or {"is_percent", "value"} as a percentage of the layer height."""
+    if isinstance(value, dict):
+        return float(value["value"]) * (layer / 100 if value.get("is_percent") else 1)
+    return float(value)
+
+
+def _layers(configuration: dict, tools: int) -> tuple[float, list[float]]:
+    """Layer height and first layer height per toolhead. PrusaSlicer takes the tool settings over the print settings."""
+    printing = configuration.get("print_settings", {})
+    layer = float(printing.get("layer_height") or 0.2)
+    if not layer > 0:
+        raise ValueError(f"a layer height of {layer}")
+    common = _millimetres(printing.get("first_layer_height") or layer, layer)
+    own = configuration.get("toolprint_settings", {}).get("first_layer_height") or []
+    return layer, [_millimetres(own[i], layer) if i < len(own) else common for i in range(tools)]
+
+
+def _custom_gcode(bed: dict) -> tuple[int, list[dict]]:
+    found = bed.get("custom_gcode")
+    return (found.get("mode", 0), [row["gcode"] for row in found.get("gcodes", [])]) if found else (0, [])
+
+
+def _changes(containers: list[dict], tools: int) -> tuple[list[dict], bool]:
+    """The colour changes of the first bed, and whether there are any that cannot be worked with."""
+    found = [(c, b, mode, item) for c, container in enumerate(containers) for b, bed in enumerate(container.get("beds") or [])
+             for mode, items in [_custom_gcode(bed)] for item in items if item["type"] == COLOR_CHANGE]
+    rows = []
+    for _, _, _, item in found:
+        color = str(item.get("color", ""))
+        rows.append({"toolhead": _number(item["extruder"]), "color": color.upper() if re.fullmatch(r"#[0-9a-fA-F]{6}", color) else "#808080",
+                     "z": float(item["print_z"])})
+    unknown = (any((c, b) != (0, 0) or mode != MODE_TOOLHEADS for c, b, mode, _ in found)
+               or len({row["toolhead"] for row in rows}) < len(rows) or any(not 1 <= row["toolhead"] <= tools for row in rows))
+    return ([] if unknown else sorted(rows, key=lambda row: row["toolhead"])), unknown
+
+
+def _cannot_change(configuration: dict, tools: int, unknown: bool) -> str:
+    """The first reason why this project cannot have colour changes, or nothing."""
+    printing = configuration.get("print_settings", {})
+    if configuration.get("printer_settings", {}).get("single_extruder_multi_material") or tools < 2:
+        return ONE_NOZZLE
+    if (printing.get("raft_layers") or 0) > 0:
+        return "Not with a raft."
+    if printing.get("complete_objects"):
+        return "Not when objects are printed one by one."
+    return UNKNOWN_CHANGES if unknown else ""
 
 
 def read(path: str) -> Project:
@@ -189,6 +250,12 @@ def _read(path: str) -> Project:
         mixes = first.get("virtual_extruders", [])
         for mix in mixes:
             _number(mix["id"])
+        changes, unknown = _changes(containers, len(colors))
+        unknown = unknown or bool({256 - row["toolhead"] for row in changes} & {mix["id"] for mix in mixes})
+        can_change = _cannot_change(configuration, len(colors), unknown)
+        layer_height, first_layer = _layers(configuration, len(colors))
+        beds = first.get("beds") or []
+        other = [float(i["print_z"]) for i in (_custom_gcode(beds[0])[1] if beds else []) if i["type"] != COLOR_CHANGE]
         return Project(
             path=path,
             application=application,
@@ -198,6 +265,11 @@ def _read(path: str) -> Project:
             printer=preset.get("hw_config", {}).get("config_name", ""),
             mixes=mixes,
             warnings=warnings,
+            later=[] if can_change else changes,
+            can_change=can_change,
+            layer_height=layer_height,
+            first_layer=first_layer,
+            other_heights=other,
         )
 
 
@@ -216,6 +288,18 @@ def _facets_json(old: list[dict], paint: dict[int, tuple[dict[int, str], int]]) 
         if strings or len(rest) > 1:
             out.append("{" + ",".join(pieces) + "}")
     return ("[" + ",\n".join(out) + "]").encode() if out else b""
+
+
+def _put_changes(container: dict, later: list[dict]) -> None:
+    """The colour changes of the first bed; a row without a height is no change."""
+    if not container.get("beds"):
+        container["beds"] = [{}]
+    bed = container["beds"][0]
+    items = [item for item in _custom_gcode(bed)[1] if item["type"] != COLOR_CHANGE]
+    items += [{"type": COLOR_CHANGE, "print_z": row["z"], "extruder": row["toolhead"], "color": row["color"], "extra": ""}
+              for row in later if row["z"] is not None]
+    items.sort(key=lambda item: item["print_z"])
+    bed["custom_gcode"] = {"mode": MODE_TOOLHEADS, "gcodes": [{"gcode": item} for item in items]} if items else None
 
 
 def _copy_entry(source: zipfile.ZipFile, target: zipfile.ZipFile, info: zipfile.ZipInfo) -> None:
@@ -251,8 +335,11 @@ def write(
     paint: dict[int, tuple[dict[int, str], int]],
     mixes: list[dict] | None = None,
     colors: list[str] | None = None,
+    later: list[dict] | None = None,
 ) -> None:
-    """Write ``source`` to ``target`` with new paint and, when given, new mixes or toolhead colours.
+    """Write ``source`` to ``target`` with new paint and, when given, new mixes, toolhead colours or colour changes.
+
+    ``later`` replaces the colour changes of the first bed; other custom G-code stays.
 
     ``paint`` maps volume id to (string per triangle, painting version). The target is replaced
     in one step, so a crash never leaves half a project.
@@ -267,7 +354,7 @@ def write(
             for info in old.infolist():
                 if info.filename == FACETS:
                     continue
-                if info.filename == PROJECT and (mixes is not None or colors is not None):
+                if info.filename == PROJECT and (mixes is not None or colors is not None or later is not None):
                     project = json.loads(old.read(PROJECT))
                     container = project["config_containers"][0]
                     if mixes is not None:
@@ -276,6 +363,8 @@ def write(
                         container["virtual_extruders"] = mixes
                     if colors is not None:
                         container["configuration"]["project_settings"]["extruder_colour"] = colors
+                    if later is not None:
+                        _put_changes(container, later)
                     new.writestr(PROJECT, json.dumps(project, indent=2, ensure_ascii=False))
                     continue
                 if info.filename == MODEL:
