@@ -362,7 +362,7 @@ async function refresh() {
   $('file').title = state.project.path;
   // Another model, perhaps opened in another tab: a message that waits for Claude Code was for the old one.
   // The pace is that of the project: while this one loads none is shown or sent, and the chat fills it in again.
-  if (state.mesh !== meshKey) { $('pace').value = ''; chatVersion = null; awaiting = null; if (need?.what === 'claude') dismissNeed(); closeHand(); spots = []; pictures = []; showSpots(); review = null; showReview(); compare(false); choices.forEach(dropLayer); choices = []; shownChoices = ''; say('Loading the model...'); await loadMesh(); meshKey = state.mesh; say(''); }
+  if (state.mesh !== meshKey) { if (printed?.result) delete printed.result.file, delete printed.result.keep; $('pace').value = ''; chatVersion = null; awaiting = null; if (need?.what === 'claude') dismissNeed(); closeHand(); spots = []; pictures = []; showSpots(); review = null; showReview(); compare(false); choices.forEach(dropLayer); choices = []; shownChoices = ''; say('Loading the model...'); await loadMesh(); meshKey = state.mesh; say(''); }
   showExample(state);
   await loadPaint();
   lastLog = state.log; await loadOld(lastLog); await loadChoices(state.variations);
@@ -377,6 +377,7 @@ async function refresh() {
   version = state.version;
   showMixed();  // the model changed
   if (printed) printed.old = true;
+  refusal = '';
   showChanges();
 }
 
@@ -929,6 +930,7 @@ function byHand({ path, saved, trouble, system }) {
   $('printerBox').hidden = true;
   handKeys = system === 'mac' ? 'Cmd+C' : 'Ctrl+C';
   $('handSaved').hidden = !saved;
+  $('handLook').hidden = !hasChanges();
   $('handTrouble').textContent = trouble;
   $('handLast').textContent = { mac: 'Press Cmd+Shift+G, paste the path and press Enter twice.', linux: 'Press Ctrl+L, paste the path and press Enter.' }[system] || 'Paste the path as the file name and press Enter.';
   $('handPath').value = path;
@@ -975,7 +977,7 @@ $('slicer').onclick = async () => {
   try {
     const done = await (await fetch('/api/slicer', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).json();
     if (done.by_hand) { say(''); button.disabled = Boolean(sentences); return byHand(done); }
-    say(done.error || `${done.saved ? 'Saved. ' : ''}${done.loading ? 'PrusaSlicer is loading the model. A large one takes about half a minute.' : 'PrusaSlicer has the model. If it does not appear, use File, Open project there.'}${done.started ? '' : ' It is in a new tab there: close the older copy of this model.'}`);
+    say(done.error || `${done.saved ? 'Saved. ' : ''}${done.loading ? 'PrusaSlicer is loading the model. A large one takes about half a minute.' : 'PrusaSlicer has the model. If it does not appear, use File, Open project there.'}${done.started ? '' : ' It is in a new tab there: close the older copy of this model.'}${hasChanges() ? ` ${$('handLook').textContent}` : ''}`);
   } catch (e) { say('No connection with PaintPilot'); } finally { button.disabled = Boolean(sentences); }
 };
 $('open').onclick = $('openFirst').onclick = pickProject;
@@ -996,10 +998,33 @@ $('saveLook').onclick = async () => { const done = await operate('save_look', { 
 
 // ------------------------------------------------------------ before printing
 
-let printed = null;  // the last answer of Check the print
+let printed = null;  // the last answer of Check the print and of Make the G-code
+let refusal = '';  // why Make the G-code did not start
+
+// PrusaSlicer's window deletes the colour changes, so PaintPilot makes the G-code of a model that has them.
+const hasChanges = () => changes.some((c) => c.z !== null);
+
+function showMade() {
+  $('make').hidden = !hasChanges();
+  const made = printed?.result;
+  const older = () => element('p', { className: 'bad' }, 'This G-code is older than your paint. Make it again.');
+  $('made').replaceChildren(
+    ...(refusal ? [element('p', { className: 'bad' }, refusal)] : []),
+    ...(made?.file ? [printed.old ? older() : element('p', { className: 'good' }, `Checked and ready: ${nameOf(made.file)}. Copy it to the printer as it is.`),
+      element('button', { title: made.file, onclick: showGcode }, 'Show in folder')]
+      : made?.keep && printed.old ? [older()] : []));
+}
+
+async function showGcode() {
+  try {
+    const done = await (await fetch('/api/reveal', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ what: 'gcode' }) })).json();
+    say(done.error || '');
+  } catch (e) { say('No connection with PaintPilot'); }
+}
 
 // Above the time and filament, only when there is something to do during the print.
 function showChanges() {
+  showMade();
   const shown = changes.filter((c) => c.z !== null || c.trouble);
   const found = printed?.result && !printed.old && !printed.busy ? printed.result : {};
   const right = found.changes_right;
@@ -1015,7 +1040,7 @@ function showChanges() {
     ...first.map((p) => element('div', { className: 'line' }, swatch(p.color), `Toolhead ${p.id}`)),
     ...shown.map((c) => c.trouble ? element('p', { className: 'bad' }, c.trouble)
       : element('p', {}, `At ${mm(c.z)}: toolhead ${c.toolhead} from `, swatch(c.from, 'code', c.from), ' to ', swatch(c.to, 'code', c.to), '. The printer stops and waits for you.')),
-    ...(right === true && found.changes_saved ? [element('p', { className: 'good' }, 'Checked: the change is in the G-code, in the right toolhead.')] : []),
+    ...(right === true && found.changes_saved ? [element('p', { className: 'good' }, 'Checked: the colour changes work when PaintPilot makes the G-code.')] : []),
     // The slicer got a copy with what is on the screen. That says nothing about a file that still has something else.
     ...(right === true && !found.changes_saved ? [element('p', { className: 'bad' }, 'Save first: your file does not have this yet. Then check the print again.')] : []),
     ...wrong);
@@ -1024,7 +1049,7 @@ function showChanges() {
 async function showPrint(state) {
   printed = state;
   showChanges();
-  $('slice').disabled = state.busy;
+  $('slice').disabled = $('makeGcode').disabled = state.busy;
   if (state.busy) { $('report').textContent = 'Slicing in the background. A large model takes a minute or two; you can go on painting.'; setTimeout(async () => showPrint(await (await fetch('/api/print')).json()), 2000); return; }
   if (state.error) { $('report').textContent = state.error; return; }
   const r = state.result;
@@ -1037,6 +1062,17 @@ async function showPrint(state) {
     ...(state.old ? [element('small', {}, 'The paint or the colours changed since. Check again for new numbers.')] : []));
 }
 $('slice').onclick = async () => showPrint(await (await fetch('/api/print', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).json());
+$('makeGcode').onclick = async () => {
+  refusal = '';
+  $('makeGcode').disabled = true;  // one press, one file
+  try {
+    const answer = await (await fetch('/api/print', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keep: true }) })).json();
+    if (answer.busy !== undefined) return showPrint(answer);
+    refusal = answer.error;
+  } catch (e) { refusal = 'No connection with PaintPilot'; }
+  $('makeGcode').disabled = false;
+  showMade();
+};
 // Large areas in a mix: looked up while the Print tab is open, and again after every change of the model.
 let mixedAsked = 0;
 async function showMixed() {

@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
 import tempfile
 import threading
+import uuid
 from pathlib import Path
 
 import uvicorn
@@ -144,39 +147,107 @@ def _right(wanted: list[dict] | None, found: list[dict]) -> bool | None:
         for w in wanted)
 
 
+def _give_name(temporary: str, name: str) -> None:
+    """Give the file its name, and never that of a file that is there: then FileExistsError."""
+    try:
+        os.link(temporary, name)
+        return
+    except FileExistsError:
+        raise
+    except OSError:
+        pass  # no hard links here, as on exFAT and some shared folders
+    if sys.platform == "win32":
+        os.rename(temporary, name)  # on Windows this never replaces
+        return
+    open(name, "xb").close()  # takes the name, or says it is taken
+    try:
+        os.replace(temporary, name)  # over our own empty file
+    except OSError:
+        os.unlink(name)
+        raise
+
+
+def _beside(gcode: str, project: str) -> str:
+    """Put the G-code beside the project, as <name>.gcode or with a number. Gives the path."""
+    stem = os.path.splitext(project)[0]
+    temporary = os.path.join(os.path.dirname(project), f".paintpilot-{uuid.uuid4().hex}.part")
+    try:
+        with open(gcode, "rb") as source, open(temporary, "xb") as target:  # so a broken off run leaves no half G-code
+            shutil.copyfileobj(source, target, 1 << 20)
+        number = 1
+        while True:
+            name = f"{stem}.gcode" if number == 1 else f"{stem} {number}.gcode"
+            try:
+                _give_name(temporary, name)
+                return name
+            except FileExistsError:
+                number += 1
+    finally:
+        with contextlib.suppress(OSError):
+            os.unlink(temporary)
+
+
+def _wanted(session: Session) -> list[dict] | None:
+    """The colour changes the G-code must have. None for a project whose changes PaintPilot leaves alone: nothing to compare with."""
+    return None if session.project.can_change else [r for r in session.color_changes() if r["z"] is not None]
+
+
 class PrintCheck:
-    """Slices a copy of the project in the background, unsaved paint included."""
+    """Slices a copy of the project in the background, unsaved paint included. With ``keep`` the G-code of a saved
+    project with colour changes is put beside it, when the changes are right in it."""
 
     def __init__(self, session: Session):
         self.session, self.lock = session, threading.Lock()
         self.busy, self.result, self.error, self.of = False, None, None, None
+        self.made: str | None = None  # the last G-code put beside a project
 
     def state(self) -> dict:
-        return {"busy": self.busy, "result": self.result, "error": self.error, "old": self.of != (self.session.opened, self.session.version)}
+        busy = self.busy  # first: a run that ends now is then still busy, and the page asks again
+        result = self.result
+        if result and result.get("keep") and self.of[0] != self.session.opened:  # the page shows another model now
+            result = {k: v for k, v in result.items() if k not in ("keep", "file")}
+        return {"busy": busy, "result": result, "error": self.error, "old": self.of != (self.session.opened, self.session.version)}
 
-    def start(self) -> dict:
+    def start(self, keep: bool = False) -> dict:
         example.not_for_printing(self.session)
         with self.lock:
             if self.busy:
                 return self.state()
             self.session._need_project()
+            if keep:
+                with self.session.lock:
+                    if self.session.unsaved():
+                        raise PaintError("Save first.")
+                    if not _wanted(self.session):
+                        # A file whose changes PaintPilot leaves alone has some: the note says so.
+                        raise PaintError(self.session.project.change_note or "This project has no colour changes. Slice it in PrusaSlicer.")
             self.busy, self.error, self.result = True, None, None
-        threading.Thread(target=self._run, daemon=True).start()
+        threading.Thread(target=self._run, args=(keep,), daemon=True).start()
         return self.state()
 
-    def _run(self) -> None:
+    def _run(self, keep: bool = False) -> None:
         try:
             with tempfile.TemporaryDirectory() as folder:
                 copy = os.path.join(folder, "check.3mf")
                 with self.session.lock:
                     self.session.write_copy(copy)
                     self.of = (self.session.opened, self.session.version)
-                    saved = project3.same_content(copy, self.session.project.path)  # else the check is not of his file
-                    # A project whose changes PaintPilot leaves alone has nothing to compare with.
-                    wanted = None if self.session.project.can_change else [r for r in self.session.color_changes() if r["z"] is not None]
-                report = slicer.print_report(copy)
+                    path = self.session.project.path
+                    saved = project3.same_content(copy, path)  # else the check is not of his file
+                    wanted = _wanted(self.session)
+                gcode = os.path.join(folder, "kept.gcode") if keep else None
+                # With changes to check, the object must stay where it is: on the bed their heights would be other places.
+                options = {"keep": gcode} if keep else {"as_placed": True} if wanted else {}
+                report = slicer.print_report(copy, **options)
                 right = _right(wanted, report.get("changes_of_colour", []))
-                self.result = report if right is None else {**report, "changes_right": right, "changes_saved": saved}
+                if keep:
+                    saved = project3.same_content(copy, path)  # he may have saved something else meanwhile
+                result = report if right is None else {**report, "changes_right": right, "changes_saved": saved}
+                if keep:
+                    result = {**result, "keep": True}
+                    if right and saved:  # only a checked G-code of the saved file
+                        result["file"] = self.made = _beside(gcode, path)
+                self.result = result
         except Exception as error:  # shown to the user
             self.error = str(error) or type(error).__name__
         finally:
@@ -461,25 +532,36 @@ def build(session: Session, chat=None, keeper=None, asked: str | None = None) ->
         finally:
             opening.release()
 
-    def reveal() -> dict:
-        """Show the open project in the file manager. The page gives no path."""
-        with session.lock:
-            session._need_project()
-            path = session.project.path
+    def reveal(gcode: bool) -> dict:
+        """Show the open project, or the last G-code made here, in the file manager. The page gives no path."""
+        if gcode:
+            if not (path := printing.made):
+                raise PaintError("No G-code has been made yet.")
+        else:
+            with session.lock:
+                session._need_project()
+                path = session.project.path
         try:
             slicer.reveal(path)
         except slicer.SlicerError as error:
             raise PaintError(str(error)) from error
         return {}
 
-    async def post_reveal(_):
-        return await answer(reveal)
+    async def told_by_page(request: Request) -> dict:
+        try:
+            body = await request.json()
+        except ValueError:
+            return {}
+        return body if isinstance(body, dict) else {}
+
+    async def post_reveal(request: Request):
+        return await answer(reveal, (await told_by_page(request)).get("what") == "gcode")
 
     async def get_print(_):
         return JSONResponse(printing.state())
 
-    async def post_print(_):
-        return await answer(printing.start)
+    async def post_print(request: Request):
+        return await answer(printing.start, (await told_by_page(request)).get("keep") is True)
 
     async def post_slicer(_):
         return await answer(in_slicer)

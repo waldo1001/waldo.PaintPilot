@@ -1,7 +1,7 @@
 ---
 issue: 80
 title: PaintPilot makes the print file when a toolhead changes colour
-status: approved
+status: built
 approved: 2026-12-31, by waldo in the chat with Claude, who asked "Do you approve spec 0080 as written?": "I want to test PaintPilot, so yes, I DO want to create the file with paintpilot when it's fixed"
 depends: [63]
 ---
@@ -108,3 +108,37 @@ Proposed by Claude, approved with the spec:
 - Whether to report the cause to Prusa.
 
 ## 11. Built
+
+Built as in section 5: *Make the G-code* puts a checked text G-code beside the project and never replaces a file, the warnings on the page and by the AI, and `print_with`.
+
+**Different from this spec.**
+
+- A G-code that is kept, and *Check the print* with colour changes to check, never put the object on the bed. Where the command line refuses the object as it is in the file ("outside of the print volume"), its error is shown and no file is made. Without changes the slicing on the bed stays, as in 0063.
+- On a project whose changes PaintPilot leaves alone, the refusal is the note that opening the file already gives, not "This project has no colour changes".
+- Unsaved work is refused before "no colour changes".
+- When the file was saved with other paint while it was being sliced, no file is kept and the page says "This G-code is older than your paint. Make it again."
+- The answer of `/api/print` also has `"keep": true`. `keep` and `file` are left out once another model is open; the G-code still goes beside the project that was sliced.
+- On a disk without hard links the name is given by renaming: on Windows that never replaces; elsewhere the name is first taken as a new empty file, and only that one is replaced.
+
+**New text.** "No G-code has been made yet." (the answer of `/api/reveal` before any file).
+
+**Wrong in section 4.** *Check the print* compares toolhead and height, not colour.
+
+**Measured, on a Mac with PrusaSlicer 3.0.0-beta1.**
+
+- A head of 60 mm from `tests/scenes.py` on the XL 5T, pressed in headless Chrome at 1280 and 800 pixels wide: `head.gcode` and then `head 2.gcode`, 6.9 MB each, each with one `M600` at the 27 mm the page shows. After unsaved work: "Save first." and no file. Without changes: no section, button or warning.
+- A cube of 250 mm on the XL 5T that floats at 120 mm, with a change at 160 mm: no file and PrusaSlicer's error, from *Make the G-code* and from *Check the print*.
+- *Show in folder* and *Open in PrusaSlicer* ran with stand-ins: no file manager and no window were started.
+- The full tests with PrusaSlicer: 624 passed, 2 skipped (one is for Linux, one for Windows).
+
+**Review.** First round: FIX on `a5d1583`. A model that the command line refused as it is in the file was sliced again on the bed, while the colour change stayed at its height. The check passed, and a wrong G-code was kept as "Checked and ready". Repaired, with two smaller points: the refusal for changes that are left alone, and a page that stopped asking when a run ended while it asked.
+
+**Open.**
+
+- A project whose changes PaintPilot leaves alone gets no warning, and the window deletes those too. A question for the maintainer.
+- The `slice_check` tool of the AI still slices on the bed when the command line refuses the object, also with colour changes, and can write that G-code to a path.
+- "This G-code is older than your paint" also shows after *Save* without any change.
+- *Check the print* after *Make the G-code* takes the "Checked and ready" line and its button away. The file stays.
+- When PaintPilot is stopped while it copies, a hidden `.paintpilot-*.part` can stay beside the project. It is never a half `.gcode`.
+
+**Not tested:** a real print of such a file; the PrusaSlicer window; Windows, Linux and the Flatpak beyond what CI runs; a real disk without hard links; a real file manager; a conversation with the AI; Safari and Firefox.

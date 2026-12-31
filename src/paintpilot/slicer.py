@@ -341,14 +341,17 @@ def create_project(
     run(arguments, output, 600)
 
 
-def _slice(project: str, target: str) -> None:
+def _slice(project: str, target: str, as_placed: bool = False) -> None:
     """G-code of a project with its objects where the file has them, as PrusaSlicer's window slices it: the command line
-    would otherwise put a floating or sunk object on the bed, and the heights would be others."""
+    would otherwise put a floating or sunk object on the bed, and the heights would be others.
+
+    With ``as_placed`` it is never put on the bed: a colour change stays at its height, and so it would come at another
+    place of the model."""
     arguments = [project, "--binary-gcode=0", "--export-gcode"]
     try:
         run([*arguments, "--no-ensure-on-bed"], target, 3600)
     except SlicerError as error:
-        if "outside of the print volume" not in str(error):
+        if as_placed or "outside of the print volume" not in str(error):
             raise
         run(arguments, target, 3600)  # everything is under the bed; this sliced before, and there is nothing to change at
 
@@ -372,11 +375,12 @@ class _ColourChanges:
             self.told = None
 
 
-def print_report(project: str) -> dict:
-    """Slice in the background; time, filament per toolhead, and what of it goes into the wipe tower."""
+def print_report(project: str, keep: str | None = None, as_placed: bool = False) -> dict:
+    """Slice in the background; time, filament per toolhead, and what of it goes into the wipe tower.
+    With ``keep`` the G-code is moved there. A kept G-code, and one with ``as_placed``, has the object where the file has it."""
     with tempfile.TemporaryDirectory() as folder:
         target = os.path.join(folder, "check.gcode")
-        _slice(project, target)
+        _slice(project, target, as_placed or bool(keep))
         tool, tower = 0, False
         changes, used, wasted = {}, {}, {}
         told: dict[str, str] = {}
@@ -408,6 +412,8 @@ def print_report(project: str) -> dict:
         for i, weight in enumerate(grams):
             share = max(wasted.get(i, 0.0), 0.0) / used[i] if used.get(i, 0) > 0 else 0.0
             rows.append({"toolhead": i + 1, "grams": weight, "tower_grams": round(weight * min(share, 1.0), 1), "changes": changes.get(i, 0)})
+        if keep:
+            shutil.move(target, keep)
         return {"time": next((v for k, v in told.items() if k.startswith("estimated")), "?"), "toolheads": rows,
                 "grams": round(sum(grams), 1), "tower_grams": round(sum(r["tower_grams"] for r in rows), 1),
                 "changes": sum(changes.values()), "cost": round(sum(cost), 2) if cost else None, "changes_of_colour": swaps.found}
