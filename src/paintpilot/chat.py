@@ -506,7 +506,8 @@ class Chat:
                         if entire:
                             self._measure(answer, tells)  # the failed round may have painted
                     break
-                result = again
+                # A good round can end without words; then the text of the round before stays.
+                result = again if str(again.get("result") or "").strip() else {**again, "result": result.get("result")}
                 tells["rounds"] = number
         except Exception as trouble:  # the work so far is fine, and the chat must not stay busy
             print(f"PaintPilot: the rounds ended early: {trouble!r}", file=sys.stderr)
