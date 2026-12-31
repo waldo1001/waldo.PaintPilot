@@ -718,7 +718,7 @@ const LIMITS = {
   trouble: 'Claude Code stopped in the last round. What was painted is there.',
 };
 
-// Under a quick draft, and under an answer that stopped at a limit: the same conversation goes on until the whole model was looked at. What he typed stays.
+// Under a quick draft, under an answer that stopped at a limit, and under one that went on and failed at once: the same conversation goes on until the whole model was looked at. What he typed stays.
 async function finishInDetail() {
   const body = { do: 'send', text: '', whole: true, spots: [], pictures: [], model: $('model').value, camera: cameraData() };
   await chat(body, () => { $('talk').scrollTop = $('talk').scrollHeight; });
@@ -758,7 +758,8 @@ async function refreshChat() {
         if (m.doubts?.length && !m.back && !state.busy) box.append(element('button', { className: 'doubts', onclick: () => startReview(m.doubts, m.id) }, `Look at ${m.doubts.length} doubtful ${m.doubts.length === 1 ? 'place' : 'places'}`), ' ');
         if (!m.back && !state.busy && state.messages.find((y) => y.id === m.id - 1)?.can_go_back !== false) box.append(element('button', { title: 'Put the model back as it was before this message, later changes included', onclick: () => chat({ do: 'back', message: m.id - 1 }) }, 'Take this back'));
         const draft = m.pace === 'quick' && m.painted, more = m.limit && m.looked !== undefined;
-        if (m === state.messages.at(-1) && (draft || more) && m.state === 'done' && !m.back && !state.busy) {
+        const again = ((draft || more) && m.state === 'done') || (m.state === 'failed' && m.goes_on);
+        if (m === state.messages.at(-1) && again && !m.back && !state.busy) {
           box.append(' ', element('button', { title: 'Looks at the whole model up close and repairs, up to 5 rounds. Keeps the colours. Can take 20 minutes or longer.', onclick: (e) => { if (e.detail < 2) finishInDetail(); } }, 'Finish in detail'));
         }
       }

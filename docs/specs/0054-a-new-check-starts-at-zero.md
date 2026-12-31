@@ -1,7 +1,7 @@
 ---
 issue: 54
 title: A new check looks at the whole model again
-status: approved
+status: built
 approved: 2026-12-31, by waldo in the chat with Claude, who asked "Do you approve spec 0054 as written?": "yes, approve 0054". The part about a job that fails at once was added after his answer in the same chat, to "Should PaintPilot keep the button and the progress when a continued job fails before it painted anything?": "yes, keep the button and the progress"
 depends: [71]
 ---
@@ -118,3 +118,24 @@ Proposed by Claude, approved with the spec:
 None.
 
 ## 11. Built
+
+Built as in section 5. The facts of section 4 still held after 0063 and 0080.
+
+**Different from this spec.**
+
+- A message that cannot start puts `shown_at` back too, not only `toured`. With `toured` alone, another program would take a model that was seen in full for one that was never shown, and start a new tour although nothing was painted.
+- `in_message` is set back by `_finish` only for the job that is still the running one. A job of a project that was closed can end after the next message has started, and must not end that one's.
+- A test of 0071, `test_only_a_limit_is_gone_on_with`, said that what was looked at stays after a Quick message. That is what this spec changes. It now says that such a message leaves nothing to go on with. The test of 0071 for going on after a limit is unchanged.
+
+**Tests beyond section 7:** a job of a closed project that ends late; a first *Finish in detail* that fails has no button; `start` on a tour that was shown in full does not count as having seen new paint.
+
+**Measured.** 627 tests passed and 2 were skipped without PrusaSlicer, and the 11 slicer tests passed, on a Mac. The named mutation broke `test_every_message_starts_a_new_check` for `quick` and `normal`. In headless Chromium, 1280 and 800 pixels wide, with a stand-in: the button was there under a job that went on and failed, once and twice in a row; not after *Take this back*, while working, after *Stop*, under a first job that failed, or under a typed message that failed. No errors in the page. In the first of the browser runs the model was not drawn at 1280 pixels; a second run of the same steps drew it.
+
+**Worth knowing.**
+
+- A filament colour that was changed is not paint: it starts no new tour for another program.
+- While the chat works on a message, another program that uses the same tools gets no new tour either.
+- The button under a failed job is kept with the chat. After PaintPilot was closed it starts at 0%, as the button after a limit does (0071).
+- When he paints by hand after such a failure, the button stays and the job starts at 0%, as after a limit.
+
+**Not tested.** With the real Claude Code: a run that fails, and a second check of the whole model. A real mouse, Safari, Firefox, and the page on Windows or Linux. The button after PaintPilot was closed and opened again.

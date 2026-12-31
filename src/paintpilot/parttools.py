@@ -500,6 +500,11 @@ class PartTools:
                 self.toured = set()
             _, stops, _ = self.tour
             left = [i for i in range(len(stops)) if i not in self.toured]
+            # Without a message to say that a new check begins: all was shown, and it was painted since. Never within a
+            # message, or a repair would start it again and again.
+            if start is None and not left and not self.in_message and self.shown_at != (self._place(), self.operations):
+                self.begin_tour()
+                left = list(range(len(stops)))
             chosen = left[:9] if start is None else list(range(start, min(start + 9, len(stops))))
             rows, pictures = [], []
             for i in chosen:
@@ -513,6 +518,8 @@ class PartTools:
                 pictures.append(views.draw_numbers(small, [(24, 16, view)]))
                 rows.append({"stop": i, "view": view, "azimuth": stop["azimuth"], "elevation": stop["elevation"]})
                 self.toured.add(i)
+            if left and len(self.toured) == len(stops):
+                self.shown_at = (self._place(), self.operations)
             result = {"stops": len(stops), "left": len(stops) - len(self.toured), "looked_at_percent": self.looked_at(), "width_mm": round(width, 1), "views": rows}
             if pictures:
                 result["image"] = _sheet(pictures, 520)
@@ -522,6 +529,7 @@ class PartTools:
         """Nothing was looked at yet: a new job starts at 0. The planned close-ups stay."""
         with self.lock:
             self.toured = set()
+            self.shown_at = None
 
     def care(self) -> dict:
         """What a detailed job is measured by: what was looked at up close, and what has no paint."""

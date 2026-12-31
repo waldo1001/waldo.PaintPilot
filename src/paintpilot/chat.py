@@ -230,6 +230,7 @@ class Chat:
         self.conversation: str | None = None
         self.running: subprocess.Popen | None = None
         self.busy = False
+        self.session.in_message = False
         self.unfinished: tuple | None = None  # how the model was when a job for the whole model stopped at a limit
         self.pace = "normal"  # belongs to the project, other than the model
         self.notes: list[str] = []
@@ -338,16 +339,20 @@ class Chat:
             with self.session.lock:
                 before = {**self.session.moment(), "operation": self.session.operations}
                 extra = ""
+                kept = (self.session.toured, self.session.shown_at)  # for a message that cannot start
                 if look:
                     extra, shown = library.use_look(self.session, look)
                     given = [_picture(p) for p in shown] + given
                 try:
                     going_on = whole and self.unfinished == self._stand() and self.session.looked_at() > 0
                     content = self._content(text, spots, camera, given, extra, now, whole, going_on)
-                    if now == "detailed" and not going_on:
-                        self.session.begin_tour()  # what was looked at for an earlier job does not count
+                    if not going_on:
+                        self.session.begin_tour()  # what was looked at for an earlier message does not count
+                    self.session.in_message = True
                     process = self.agent.start(content, self.tools_at, self.model, self.conversation)
                 except Exception:
+                    self.session.toured, self.session.shown_at = kept
+                    self.session.in_message = False
                     self.session.restore(**before)
                     raise
             number = len(self.messages) + 1
@@ -358,7 +363,7 @@ class Chat:
             self.running, self.busy = process, True
             self.notes = []
             self._changed()
-        threading.Thread(target=self._work, args=(process, answer, content, before, whole), name=f"paintpilot-job-{number}", daemon=True).start()
+        threading.Thread(target=self._work, args=(process, answer, content, before, whole, going_on), name=f"paintpilot-job-{number}", daemon=True).start()
         return {"sent": number}
 
     def play(self, step: int) -> dict:
@@ -426,7 +431,7 @@ class Chat:
 
     # ------------------------------------------------------------ the answer
 
-    def _work(self, process: subprocess.Popen, answer: dict, content: list[dict], before: dict, whole: bool) -> None:
+    def _work(self, process: subprocess.Popen, answer: dict, content: list[dict], before: dict, whole: bool, going_on: bool) -> None:
         called: set[str] = set()  # the tools the agent used in this job
         process, result = self._run(process, answer, content, called, lambda: self.messages[-14:-2])
         rounds: dict = {}  # what a detailed answer tells about them
@@ -442,7 +447,7 @@ class Chat:
                 found = self.session.check(**before)
             except Exception as trouble:  # the work itself is fine, so it must not get lost over this
                 print(f"PaintPilot: the check failed: {trouble!r}", file=sys.stderr)
-        self._finish(process, answer, result, found, before, rounds)
+        self._finish(process, answer, result, found, before, rounds, going_on)
 
     def _run(self, process: subprocess.Popen, answer: dict, content: list[dict], called: set, earlier, head: str = "",
              prefix: str = "") -> tuple[subprocess.Popen, dict | None]:
@@ -554,7 +559,8 @@ class Chat:
             self._changed()
             return again
 
-    def _finish(self, process: subprocess.Popen, answer: dict, result: dict | None, found: dict, before: dict, rounds: dict) -> None:
+    def _finish(self, process: subprocess.Popen, answer: dict, result: dict | None, found: dict, before: dict, rounds: dict,
+                going_on: bool) -> None:
         with self.lock:
             stopped = answer["state"] == "stopped"
             answer["seconds"] = round(time.time() - answer.pop("started", time.time()))
@@ -572,9 +578,13 @@ class Chat:
                 if answer["repaired"]:
                     self.notes.append(f"The app repaired {answer['repaired']} small bits that you missed last time.")
             # Every answer says anew whether there is something to go on with.
-            self.unfinished = self._stand() if not stopped and "limit" in answer and "looked" in answer else None
+            if going_on and answer["state"] == "failed" and self.session.operations == before["operation"]:
+                answer["goes_on"] = True  # it failed before it painted anything: there is still the same to go on with
+            else:
+                self.unfinished = self._stand() if not stopped and "limit" in answer and "looked" in answer else None
             if self.running is process:
                 self.running, self.busy = None, False
+                self.session.in_message = False
                 self._seen()
             self._changed()
         self.agent.tidy(process)
