@@ -1,8 +1,8 @@
 ---
 issue: 54
 title: A new check looks at the whole model again
-status: draft
-approved:
+status: approved
+approved: 2026-12-31, by waldo in the chat with Claude, who asked "Do you approve spec 0054 as written?": "yes, approve 0054"
 depends: [71]
 ---
 
@@ -95,7 +95,7 @@ No page changes. No real conversation is needed: what the AI is told does not ch
 - Fix this after 0071: waldo in the chat with Claude, 2026-12-31: "yes, fix #54 after 0071".
 - Start again at each new message; for programs without messages, when all was shown and something was painted since: waldo, same chat, chosen over forgetting only what was repainted, and over starting again whenever all was shown.
 
-Proposed by Claude, to be approved with the spec:
+Proposed by Claude, approved with the spec:
 
 - Within one message a repair never starts the tour again, in no pace. Otherwise Detailed might not come to an end.
 
