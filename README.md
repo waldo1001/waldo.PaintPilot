@@ -109,6 +109,7 @@ browser with a chat next to it. You can open an STL, an OBJ or a PrusaSlicer 3.0
   together; click the one you want. The model does not change until you pick.
 - **Pictures**: drop, paste or choose a photo, a drawing or a screenshot, and say "paint the belt like this".
 - **Names**: things that were painted get a name, such as belt or buckle, and appear under the chat. Click one to use it in a message.
+- **Quick or Normal**: choose Quick beside the message for a fast first impression of a whole model, with rough edges. Normal is for daily changes. The choice is remembered per project.
 - **A whole first draft**: *Colour plan* proposes colours and filaments without painting. Say yes, and it paints the model.
 - **The same look for a kit**: under *By hand, colours*, save the look of a finished part. Open the next part and press *Paint this model like it*.
 - **My filaments**: list the spools you own, and the chat proposes only those.

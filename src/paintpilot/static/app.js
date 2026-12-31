@@ -13,7 +13,7 @@ const TOOLS = {
 let tool = 'smart_fill', color = 1, version = null, meshKey = null, palette = [], follow = false, busy = false;
 let old = null, comparing = false, cut = 0.5, talked = [], wanted = 'last';  // before / after
 let choices = [], shownChoices = '', review = null, pictures = [], names = [];
-let page = 'hand', spots = [], chatVersion = null, canChat = false, stats = [];
+let page = 'hand', spots = [], chatVersion = null, pace = 'normal', canChat = false, stats = [];
 // The example: its three sentences while it is open, whether Claude Code can take them, and a click that is on its way.
 let changes = [];  // colour changes during the print: toolhead, z, from, to, trouble
 let changeNotes = [];  // what was found about those of the file on opening
@@ -414,7 +414,7 @@ async function clickSentence({ text, step }) {
     const play = () => chat({ do: 'play', step });
     // Without Claude Code it is played, also when it turns out to be gone only now: no window for that.
     if (!ready) await play();
-    else await chat({ do: 'send', text, spots: [], pictures: [], model: $('model').value, camera: cameraData() }, undefined, play);
+    else await chat({ do: 'send', text, spots: [], pictures: [], model: $('model').value, pace: $('pace').value, camera: cameraData() }, undefined, play);
   } finally {
     clicking = false;
     showQuick();
@@ -735,7 +735,7 @@ async function refreshChat() {
       } else if (m.state === 'working') {
         box.append(element('span', { className: 'working' }, `${m.step}...`));
       } else {
-        box.append(...withSwatches(m.text), element('small', {}, m.recorded ? `Recorded: with Claude this took ${m.seconds} s.` : `${m.seconds ?? 0} s, ${m.steps} steps`));
+        box.append(...withSwatches(m.text), element('small', {}, m.recorded ? `Recorded: with Claude this took ${m.seconds} s.` : `${m.seconds ?? 0} s, ${m.steps} steps${m.pace === 'quick' ? ', quick draft' : ''}`));
         if (m.repaired) box.append(element('small', {}, `Checked afterwards: ${m.repaired} missed ${m.repaired === 1 ? 'bit' : 'bits'} repaired`));
         if (m.mixed && !m.back) box.append(element('small', {}, `${m.mixed.percent}% of the model is in large areas of mixed colour. They print as visible stripes. Ask for plain filaments there.`));
         if (m.doubts?.length && !m.back && !state.busy) box.append(element('button', { className: 'doubts', onclick: () => startReview(m.doubts, m.id) }, `Look at ${m.doubts.length} doubtful ${m.doubts.length === 1 ? 'place' : 'places'}`), ' ');
@@ -753,10 +753,12 @@ async function refreshChat() {
   if (low) list.scrollTop = list.scrollHeight;
   if (!$('model').options.length) $('model').append(...Object.entries(state.models).map(([value, name]) => element('option', { value }, name)));
   if (document.activeElement !== $('model')) $('model').value = state.model;
+  if (!$('pace').options.length) $('pace').append(...Object.entries(state.paces).map(([value, name]) => element('option', { value }, name)));
+  $('pace').value = pace = state.pace;
   $('stop').hidden = !state.busy; $('send').disabled = state.busy; $('send').style.opacity = state.busy ? 0.5 : 1;
 }
 
-const QUICK = {
+const READY = {
   'Colour plan': 'Look at the whole model and propose a colour plan: which thing gets which colour, and which filament goes in which toolhead. Do not paint yet.',
   'Show 3 variations': 'Show me three clearly different colour variations that would suit this model, side by side.',
   'Check the model': 'Check the whole model for mistakes in the paint: missed spots, ragged edges, things that are half painted. Repair what is clearly wrong and tell me the rest.',
@@ -773,7 +775,7 @@ function showQuick() {
   // A second click of a double click, or a key that is held down, must not take the next sentence with it.
   const offered = left.length
     ? left.map((s) => element('button', { className: 'sentence', ariaDisabled: String(waiting), onclick: (e) => { if (e.detail < 2) clickSentence(s); }, onkeydown: (e) => { if (e.repeat) e.preventDefault(); } }, s.text))
-    : Object.entries(QUICK).map(([name, text]) => element('button', { title: text, onclick: () => { $('text').value = text; $('text').focus(); } }, name));
+    : Object.entries(READY).map(([name, text]) => element('button', { title: text, onclick: () => { $('text').value = text; $('text').focus(); } }, name));
   $('quick').replaceChildren(...offered,
     ...names.map((n) => element('button', { className: 'name', title: 'A thing with a name: click to use it in your message', onclick: () => write(n) }, n)));
   if (held !== null) ([...$('quick').children].find((b) => b.textContent === held) || $('quick').firstElementChild || $('text')).focus();
@@ -815,7 +817,7 @@ $('files').onchange = () => { addPictures([...$('files').files]); $('files').val
 
 async function send() {
   const sent = { spots: [...spots], pictures: [...pictures] };
-  const body = { do: 'send', text: $('text').value, pictures: sent.pictures, model: $('model').value, camera: cameraData(), spots: spots.map(({ pin, ...s }) => s) };
+  const body = { do: 'send', text: $('text').value, pictures: sent.pictures, model: $('model').value, pace: $('pace').value, camera: cameraData(), spots: spots.map(({ pin, ...s }) => s) };
   await chat(body, () => {
     // Only what was sent: he can have gone on meanwhile, after closing the window.
     if ($('text').value === body.text) $('text').value = '';
@@ -825,6 +827,8 @@ async function send() {
   });
 }
 $('send').onclick = send;
+// Sent at once, so that drawing the chat again does not undo the choice. When that fails, it goes back.
+$('pace').onchange = async () => { await chat({ do: 'pace', pace: $('pace').value }); $('pace').value = pace; };
 $('stop').onclick = () => chat({ do: 'stop' });
 $('text').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!$('send').disabled) send(); } };
 
@@ -963,7 +967,7 @@ function showLibrary({ filaments, looks }) {
       element('option', { value: '' }, 'Load in'), ...palette.filter((p) => p.kind === 'toolhead').map((p) => element('option', { value: p.id }, `Toolhead ${p.id}`))),
     element('button', { title: `Remove ${f.name}`, onclick: async () => showLibrary(await operate('remove_filament', { name: f.name }) || {}) }, '×'))) : [element('small', {}, 'Enter the spools you own. The chat then proposes only those.')]));
   if (looks) $('looks').replaceChildren(...(looks.length ? looks.map((name) => element('div', { className: 'line spool' }, element('span', {}, name),
-    element('button', { title: 'Paint the open model with these colours, in the chat', onclick: async () => { turnTo('chat'); if (await chat({ do: 'send', text: '', look: name, model: $('model').value, camera: cameraData() })) $('talk').scrollTop = $('talk').scrollHeight; } }, 'Paint this model like it'),
+    element('button', { title: 'Paint the open model with these colours, in the chat', onclick: async () => { turnTo('chat'); if (await chat({ do: 'send', text: '', look: name, model: $('model').value, pace: $('pace').value, camera: cameraData() })) $('talk').scrollTop = $('talk').scrollHeight; } }, 'Paint this model like it'),
     element('button', { title: `Remove ${name}`, onclick: async () => showLibrary(await operate('remove_look', { name }) || {}) }, '×'))) : [element('small', {}, 'Save the colours of a finished part, then give another part of the same kit the same look.')]));
 }
 $('addSpool').onclick = async () => { const done = await operate('add_filament', { name: $('spoolName').value, color: $('spoolColor').value }); if (done) { $('spoolName').value = ''; showLibrary(done); } };

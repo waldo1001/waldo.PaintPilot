@@ -137,3 +137,38 @@ def test_only_the_last_projects_are_kept(path, tmp_path, monkeypatch):
         session, chat, _ = opened(write_project3(tmp_path / f"{name}.3mf", [cube()]))
         memory.write(session, chat)
     assert len(list(memory.FOLDER.glob("*.zip"))) == 2
+
+
+def test_the_pace_belongs_to_the_project(path, tmp_path):
+    session = Session()
+    chat = chats.Chat(session)
+    keeper = memory.Keeper(session, chat)
+    keeper.open(path)
+    chat.set_pace("quick")
+    keeper.open(write_project3(tmp_path / "b.3mf", [cube()]))
+    assert chat.state()["pace"] == "normal"
+    keeper.open(path)
+    assert chat.state()["pace"] == "quick"
+    keeper.end()
+    assert opened(path)[1].state()["pace"] == "quick"  # after a restart
+
+
+@pytest.mark.parametrize("pace", [None, "slow"])
+def test_a_memory_without_a_pace(path, pace):
+    session, chat, _ = opened(path)
+    chat.messages = [{"id": 1, "who": "you", "text": "hi", "before": session.moment(), "back": False},
+                     {"id": 2, "who": "paintpilot", "text": "Done", "state": "done"}]
+    chat.pace = "quick"
+    kept = memory.write(session, chat)
+    with zipfile.ZipFile(kept) as z:
+        parts = {n: z.read(n) for n in z.namelist()}
+    head = json.loads(parts["project.json"])
+    assert head["chat"].pop("pace") == "quick"
+    if pace:
+        head["chat"]["pace"] = pace
+    parts["project.json"] = json.dumps(head).encode()
+    with zipfile.ZipFile(kept, "w") as z:
+        for name, data in parts.items():
+            z.writestr(name, data)
+    _, talk, told = opened(path)
+    assert told["remembered"] and talk.state()["pace"] == "normal" and [m["text"] for m in talk.messages] == ["hi", "Done"]

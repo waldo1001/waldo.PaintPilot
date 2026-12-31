@@ -389,9 +389,11 @@ def build(session: Session, chat=None, keeper=None, asked: str | None = None) ->
         if name == "send":
             camera = camera_from(body["camera"]) if body.get("camera") else None
             return chat.send(str(body.get("text", "")), list(body.get("spots", []))[:8], camera, body.get("model"),
-                             [str(p) for p in body.get("pictures", [])], body.get("look"))
+                             [str(p) for p in body.get("pictures", [])], body.get("look"), body.get("pace"))
         if name == "stop":
             return chat.stop()
+        if name == "pace":
+            return chat.set_pace(body.get("pace"))
         if name == "play":
             return chat.play(int(body["step"]))
         if name == "doubts":
