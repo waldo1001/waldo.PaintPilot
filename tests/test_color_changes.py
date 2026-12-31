@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import zipfile
 from pathlib import Path
 
@@ -228,6 +229,7 @@ def test_what_is_below_the_bed_is_ignored(tmp_path):
     number = session.add_color_change(4, BLACK, "later")["id"]
     session.height_band(-9, -1, number)  # the second colour only under the bed: nothing to change for
     session.height_band(2, 40, 4)
+    session.height_band(-9, 0, number)  # up to the bed from below: touching it is not printing on it
     assert one(session) == {"toolhead": 4, "z": None, "from": "#FFFFFF", "to": BLACK, "trouble": ""}
     [option] = [o for o in session.color_change_options(0, 1)["toolheads"] if o["toolhead"] == 3] 
     assert option["used_from"] is None or option["used_from"] >= 0
@@ -763,3 +765,137 @@ def test_the_page_tells_what_it_found_on_opening(tmp_path):
     rewrite(path, settings("print_settings", raft_layers=3))
     session.open(path)
     assert any("Not with a raft." in note for note in notes(session))
+
+
+# ------------------------------------------------------------ the flat bottom, copies, a moved model
+
+
+def bottom(session) -> np.ndarray:
+    return session.mesh.vertices[:, 2][session.mesh.triangles].max(1) <= 1e-3
+
+
+def paint_bottom(session, number):
+    session._commit("bottom", number, [session.paint.fill_change(bottom(session), number)])
+
+
+def test_the_bottom_in_the_second_colour_is_printed_first(tmp_path):
+    session = make(tmp_path)
+    number = two_colours(session)
+    paint_bottom(session, number)
+    assert "from 0.0 mm" in one(session)["trouble"]
+    with pytest.raises(PaintError):
+        session.save()
+
+
+def test_the_bottom_in_the_first_colour_counts(tmp_path):
+    session = make(tmp_path)
+    session.fill_all(2)
+    number = session.add_color_change(4, BLACK, "later")["id"]
+    paint_bottom(session, 4)
+    session.height_band(13, 30, number)
+    assert one(session)["trouble"] == "" and one(session)["z"] is not None
+
+
+def test_loading_the_new_colour_first_moves_the_bottom_too(tmp_path):
+    session = make(tmp_path)
+    session.fill_all(4)
+    session.add_color_change(4, BROWN, "first")
+    assert set(session.paint.states) == {252}
+
+
+def test_the_second_colour_stays_while_the_bottom_has_it(tmp_path):
+    session = make(tmp_path)
+    paint_bottom(session, session.add_color_change(4, BLACK, "later")["id"])
+    with pytest.raises(PaintError, match="Repaint"):
+        session.remove_color_change(4)
+
+
+def test_paint_under_the_bed_moves_and_counts_too(tmp_path):
+    session = make(tmp_path, transform="1 0 0 0 1 0 0 0 1 180 180 -5")
+    session.fill_all(4)
+    session.add_color_change(4, BROWN, "first")
+    assert set(session.paint.states) == {252}
+    under = session.mesh.vertices[:, 2][session.mesh.triangles].max(1) <= -1
+    session._commit("over", 4, [session.paint.fill_change(~under, 4)])
+    with pytest.raises(PaintError, match="Repaint"):
+        session.remove_color_change(4)
+    assert one(session)["trouble"] == "" and one(session)["z"] is None  # nothing prints in it
+
+
+def edit_model(path, change):
+    with zipfile.ZipFile(path) as z:
+        entries = [(i.filename, z.read(i.filename)) for i in z.infolist()]
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in entries:
+            z.writestr(name, change(data.decode()).encode() if name == project3.MODEL else data)
+
+
+def placed(*transforms):
+    """The object once per transform."""
+    items = "".join(f'<item objectid="30" transform="{t}"/>' for t in transforms)
+    return lambda xml: re.sub(r'<item objectid="30" transform="[^"]*"/>', items, xml)
+
+
+HERE = "1 0 0 0 1 0 0 0 1 100 180 0"
+
+
+@pytest.mark.parametrize("copy, allowed", [
+    ("1 0 0 0 1 0 0 0 1 200 180 0", True),
+    ("0 1 0 -1 0 0 0 0 1 200 180 0", True),  # turned on the bed
+    ("1 0 0 0 1 0 0 0 1 200 180 -5", False),
+    ("1 0 0 0 1 0 0 0 2 200 180 0", False),  # taller
+    ("1 0 0 0 0 1 0 -1 0 200 180 0", False),  # tipped over
+])
+def test_copies_must_be_at_the_same_height(tmp_path, copy, allowed):
+    path = write_project3(tmp_path / "model.3mf", [cube(20, cells=20)])
+    edit_model(path, placed(HERE, copy))
+    session = Session()
+    session.open(path)
+    assert session.project.can_change == ("" if allowed else "Not with copies at different heights.")
+
+
+def moved(session, transform):
+    """Another program moves the object after PaintPilot opened the project."""
+    path = session.project.path
+    edit_model(path, placed(transform))
+    os.utime(path, ns=(session.stamp + 10**9, session.stamp + 10**9))
+
+
+def test_a_model_moved_since_opening_is_not_saved_over(tmp_path):
+    session = make(tmp_path)
+    two_colours(session)
+    session.save()
+    moved(session, "1 0 0 0 1 0 0 0 1 180 180 -5")
+    before = Path(session.project.path).read_bytes()
+    with pytest.raises(PaintError, match="Open the file again"):
+        session.save(overwrite_newer=True)
+    assert Path(session.project.path).read_bytes() == before
+
+
+@pytest.mark.parametrize("colour, transform", [(False, "1 0 0 0 1 0 0 0 1 180 180 -5"), (True, "1 0 0 0 1 0 0 0 1 90 40 0")])
+def test_a_move_that_changes_no_height_of_a_change_saves(tmp_path, colour, transform):
+    session = make(tmp_path)
+    if colour:
+        two_colours(session)
+    session.save()
+    moved(session, transform)
+    session.fill_all(1, only_over=[0])
+    session.save(overwrite_newer=True)
+
+
+def test_after_saving_over_a_moved_model_no_change_can_be_made_until_it_is_opened_again(tmp_path):
+    """The open model still has the old place, so every height would be wrong."""
+    session = make(tmp_path)
+    two_colours(session)
+    session.undo(3)
+    session.save()
+    moved(session, "1 0 0 0 1 0 0 0 1 180 180 -5")
+    session.save(overwrite_newer=True)
+    with pytest.raises(PaintError, match="Open the file again"):
+        session.add_color_change(4, BLACK, "later")
+    assert "Open the file again" in session.color_change_options(0, 6)["reason"]
+    session.redo(3)  # the second colour comes back from the history
+    with pytest.raises(PaintError, match="Open the file again"):
+        session.save()
+    session.open(session.project.path)
+    session.add_color_change(4, BLACK, "later")

@@ -25,6 +25,7 @@ from .parttools import PartTools
 NO_POLYGON = np.zeros((0, 2), np.float64)
 FRAMES_KEPT = 12
 HAIR = 1e-3  # mm; corners and layers that are this close are at the same height
+MOVED = "The model was moved or resized in the file since it was opened. Open the file again"
 SAME = 5e-5  # mm; PrusaSlicer compares a layer and the height of a change to 1e-4
 
 
@@ -93,6 +94,7 @@ class Session(PartTools, Aftercare):
             # What the page tells about the colour changes of the file; "until saved" goes when saving has put it right.
             self.change_notes: list[str] = [project.change_note] if project.change_note else []
             self.until_saved: list[str] = []
+            self.moved = False  # by another program: the open model then has the old heights
             self._open_changes()
             self.cameras: dict[str, views.Camera] = {}
             self.frames: OrderedDict[str, views.Frame] = OrderedDict()
@@ -197,6 +199,13 @@ class Session(PartTools, Aftercare):
         if os.stat(self.project.path).st_mtime_ns == self.stamp:
             return
         fresh = project3.read(self.project.path)
+
+        def heights(parts):
+            return [part.vertices @ part.matrix[2, :3] + part.matrix[2, 3] for part in parts]
+
+        was, now = heights(self.project.parts), heights(fresh.parts)
+        if len(was) != len(now) or any(a.shape != b.shape or not np.allclose(a, b, rtol=0, atol=HAIR) for a, b in zip(was, now)):
+            self.moved = True
         for name in ("can_change", "layer_height", "first_layer", "other_heights"):
             setattr(self.project, name, getattr(fresh, name))
 
@@ -412,9 +421,15 @@ class Session(PartTools, Aftercare):
         What is below the bed is not printed: its state is -1, like that of a split triangle."""
         leaves = self.paint.leaves()
         z = np.concatenate([self.mesh.vertices[:, 2][self.mesh.triangles], leaves.corners[:, :, 2]])
-        state = np.where(z.max(1) > HAIR, np.concatenate([self.paint.states, leaves.state]), -1)
+        printed = (z.max(1) > HAIR) | (z.min(1) > -HAIR)  # the second for a flat bottom on the bed
+        state = np.where(printed, np.concatenate([self.paint.states, leaves.state]), -1)
         return (state, np.maximum(z.min(1), 0.0), z.max(1), z.mean(1),
                 np.concatenate([self.mesh.areas, leaves.area]), np.concatenate([self.printed_by, self.printed_by[leaves.root]]))
+
+    def _all_paint(self):
+        """Per triangle and then per leaf: state and toolhead when unpainted, also of what is below the bed."""
+        leaves = self.paint.leaves()
+        return np.concatenate([self.paint.states, leaves.state]), np.concatenate([self.printed_by, self.printed_by[leaves.root]])
 
     def _mixes_of(self, toolhead: int) -> list[int]:
         return sorted(m["id"] for m in self.palette.mixes if any(c["extruder"] == toolhead for c in m["components"]))
@@ -532,6 +547,8 @@ class Session(PartTools, Aftercare):
         return result
 
     def _refuse_trouble(self) -> None:
+        if self.moved and self.palette.later:
+            raise PaintError(f"{MOVED} before saving: a toolhead has a second colour, and its height would be wrong.")
         if trouble := self._trouble():
             raise PaintError(" ".join(trouble))
 
@@ -584,8 +601,8 @@ class Session(PartTools, Aftercare):
         """Toolheads that could print something between these heights in an extra colour."""
         with self.lock:
             self._need_project()
-            if self.project.can_change:
-                return {"reason": self.project.can_change}
+            if self.project.can_change or self.moved:
+                return {"reason": self.project.can_change or f"{MOVED}."}
             if not z_to >= z_from:
                 raise PaintError("z_to must not be below z_from")
             state, lowest, highest, _, area, printed_by = self._nodes()
@@ -624,8 +641,8 @@ class Session(PartTools, Aftercare):
         """Give a toolhead a second colour. extra: 'first' loads the new colour at the start, 'later' during the print."""
         with self.lock:
             self._need_project()
-            if self.project.can_change:
-                raise PaintError(self.project.can_change)
+            if self.project.can_change or self.moved:
+                raise PaintError(self.project.can_change or f"{MOVED}.")
             if not 1 <= toolhead <= self.palette.tools:
                 raise PaintError(f"toolhead {toolhead} does not exist")
             if any(row["toolhead"] == toolhead for row in self.palette.later):
@@ -639,7 +656,7 @@ class Session(PartTools, Aftercare):
             before = self._palette_now()
             changes = []
             if extra == "first":  # what is there keeps its colour, which is now the one that comes later
-                state, *_, printed_by = self._nodes()
+                state, printed_by = self._all_paint()
                 mine = (state == toolhead) | ((state == 0) & (printed_by == toolhead))
                 changes = [c for c in [self.paint.fill_change(mine, number)] if len(c)]
                 self.palette.later.append({"toolhead": toolhead, "color": self.palette.colors[toolhead - 1], "z": None})
@@ -662,8 +679,7 @@ class Session(PartTools, Aftercare):
             row = next((r for r in self.palette.later if r["toolhead"] == toolhead), None)
             if row is None:
                 raise PaintError(f"Toolhead {toolhead} has no colour change")
-            state = self._nodes()[0]
-            if (state == later_number(toolhead)).any():
+            if (self._all_paint()[0] == later_number(toolhead)).any():
                 raise PaintError(f"Repaint the areas in {row['color']} first.")
             before = self._palette_now()
             self.palette.later.remove(row)

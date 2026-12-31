@@ -91,6 +91,7 @@ MODE_TOOLHEADS = 3  # a print with more toolheads; with another mode PrusaSlicer
 ONE_NOZZLE = "This printer feeds one nozzle; colour changes are only supported with separate toolheads."
 RAFT = "Not with a raft."
 MORE_BEDS = "Not with more than one print bed."  # only the first bed would get the change
+COPIES = "Not with copies at different heights."  # they share the paint and the change
 UNEVEN = "Not with different layer heights in one print."
 UNKNOWN_CHANGES = "The project has colour changes that PaintPilot does not know. They stay as they are."
 
@@ -139,7 +140,7 @@ def _own_settings(objects: list[dict]) -> list[dict]:
                           *(r.get("configuration") for r in thing.get("ranges") or [])) if found]
 
 
-def _cannot_change(configuration: dict, tools: int, unknown: bool, beds: int, objects: list[dict], layer: float) -> str:
+def _cannot_change(configuration: dict, tools: int, unknown: bool, beds: int, uneven_copies: bool, objects: list[dict], layer: float) -> str:
     """The first reason why this project cannot have colour changes, or nothing."""
     printing = configuration.get("print_settings", {})
     if configuration.get("printer_settings", {}).get("single_extruder_multi_material") or tools < 2:
@@ -151,6 +152,8 @@ def _cannot_change(configuration: dict, tools: int, unknown: bool, beds: int, ob
         return "Not when objects are printed one by one."
     if beds > 1:
         return MORE_BEDS
+    if uneven_copies:
+        return COPIES
     heights = [float(found["layer_height"]) for found in own if found.get("layer_height")]
     heights += [float(height) for thing in objects for _, height in thing.get("layerHeightProfile") or []]  # variable layer height
     if any(abs(height - layer) > 1e-6 for height in heights):
@@ -205,9 +208,12 @@ def _read(path: str) -> Project:
             return [c for c in objects[object_id].iter() if local(c.tag) == "component"]
 
         placed: dict[int, np.ndarray] = {}
+        uneven = set()  # objects with copies that are not all at the same heights
         for item in (i for i in root.iter() if local(i.tag) == "item"):
             object_id = int(item.get("objectid"))
             if object_id in placed:
+                if not np.allclose(matrix(item.get("transform"))[2], placed[object_id][2], rtol=0, atol=1e-4):
+                    uneven.add(object_id)
                 warnings.append(f"Object {object_id} has more copies; they share the paint, one is shown.")
             else:
                 placed[object_id] = matrix(item.get("transform"))
@@ -272,7 +278,7 @@ def _read(path: str) -> Project:
         unknown = unknown or bool({256 - row["toolhead"] for row in changes} & {mix["id"] for mix in mixes})
         layer_height, first_layer = _layers(configuration, len(colors))
         shown = {part.object_id for part in parts}
-        can_change = _cannot_change(configuration, len(colors), unknown, sum(len(c.get("beds") or []) for c in containers),
+        can_change = _cannot_change(configuration, len(colors), unknown, sum(len(c.get("beds") or []) for c in containers), bool(uneven & shown),
                                     [thing for thing in project.get("objects", []) if thing["id"] in shown], layer_height)
         note = ""
         if can_change and (changes or unknown):

@@ -976,12 +976,14 @@ let printed = null;  // the last answer of Check the print
 // Above the time and filament, only when there is something to do during the print.
 function showChanges() {
   const shown = changes.filter((c) => c.z !== null || c.trouble);
-  $('changes').hidden = !shown.length && !changeNotes.length;
-  const notes = changeNotes.map((note) => element('p', { className: 'bad' }, note));
-  if (!shown.length) return $('changesFound').replaceChildren(...notes);
-  const first = palette.filter((p) => p.kind === 'toolhead');
   const found = printed?.result && !printed.old && !printed.busy ? printed.result : {};
   const right = found.changes_right;
+  // A wrong G-code is told also when the page has no change of its own to show.
+  const wrong = right === false ? [element('p', { className: 'bad' }, 'Do not print this. PrusaSlicer puts the colour change in the wrong place. Please report it.')] : [];
+  $('changes').hidden = !shown.length && !changeNotes.length && !wrong.length;
+  const notes = changeNotes.map((note) => element('p', { className: 'bad' }, note));
+  if (!shown.length) return $('changesFound').replaceChildren(...notes, ...wrong);
+  const first = palette.filter((p) => p.kind === 'toolhead');
   $('changesFound').replaceChildren(
     ...notes,
     element('p', {}, 'Load at the start:'),
@@ -991,7 +993,7 @@ function showChanges() {
     ...(right === true && found.changes_saved ? [element('p', { className: 'good' }, 'Checked: the change is in the G-code, in the right toolhead.')] : []),
     // The slicer got a copy with what is on the screen. That says nothing about a file that still has something else.
     ...(right === true && !found.changes_saved ? [element('p', { className: 'bad' }, 'Save first: your file does not have this yet. Then check the print again.')] : []),
-    ...(right === false ? [element('p', { className: 'bad' }, 'Do not print this. PrusaSlicer puts the colour change in the wrong place. Please report it.')] : []));
+    ...wrong);
 }
 
 async function showPrint(state) {
