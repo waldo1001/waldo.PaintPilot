@@ -89,6 +89,10 @@ browser with a chat next to it. You can open an STL, an OBJ or a PrusaSlicer 3.0
   your filaments cannot make it. *By hand, colours* does the same without the chat.
 - **Large surfaces in a plain filament**: a mix prints as alternating layers, which show as stripes on a large area. So the chat keeps mixes
   for small details, and says under its answer when a large area is in a mix.
+- **More solid colours than toolheads**: a toolhead can print one colour below a height and another above it. The printer stops once and you
+  change the filament. The chat proposes it when a large thing needs a colour that no toolhead has, and adds it only after you say yes. The *Print*
+  tab lists what to load at the start and where it stops, and *Check the print* says whether the change is in the right toolhead. Saving is refused
+  while the two colours overlap in height. For printers with separate toolheads, one change per toolhead. No change was tried on a real printer yet.
 - *Take this back* puts the model back as it was before that message, later changes included. Nothing is written to the file until you press *Save*.
 - *Before / after* puts a line over the model that you can drag: the old paint left, the new paint right. Compare with your last
   message, an earlier one, or the file as you opened it.

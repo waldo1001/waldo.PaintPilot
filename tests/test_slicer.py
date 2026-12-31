@@ -4,6 +4,7 @@ Skipped when the slicer is absent. Deselect with ``-m "not slicer"``.
 """
 
 import re
+import zipfile
 
 import numpy as np
 import pytest
@@ -84,3 +85,45 @@ def test_gcode_prints_the_painted_colours(painted):
     assert max(len(run) for run in re.findall(r"2+|4+", "".join(str(int(t)) for t in order))) <= 2
     front = np.abs(walls[:, 1] - low[1]) < 0.4
     assert 5 in walls[front, 3]
+
+
+def test_the_colour_change_is_in_its_own_toolhead(tmp_path):
+    session = Session()
+    session.create(write_stl(tmp_path / "cube.stl", *cube(cells=20)), str(tmp_path / "cube.3mf"), printer=slicer.XL5)
+    number = session.add_color_change(4, "#1B1B1D", "later")["id"]
+    session.fill_all(1)
+    session.height_band(-1, 6, 4)
+    session.height_band(13, 30, number)
+    session.save()
+    [change] = session.color_changes()
+    result = slicer.slice_check(session.project.path)
+    assert result["changes_of_colour"] == [{"toolhead": 4, "z": change["z"], "color": "#1B1B1D", "active": 4}]
+
+
+@pytest.mark.parametrize("dz", [-5.0, 0.0, 0.3])
+def test_the_change_is_right_where_the_file_has_the_object(tmp_path, dz):
+    """Sunk into the bed, on it, and floating a little: slice as PrusaSlicer's window does, without dropping it."""
+    session = Session()
+    session.create(write_stl(tmp_path / "cube.stl", *cube(cells=20)), str(tmp_path / "base.3mf"), printer=slicer.XL5)
+    moved = str(tmp_path / "moved.3mf")
+    with zipfile.ZipFile(session.project.path) as z, zipfile.ZipFile(moved, "w") as out:
+        for name in z.namelist():
+            data = z.read(name)
+            if name == project3.MODEL:
+                data = re.sub(rb'(<item [^>]*transform="(?:[^ "]+ ){11})([^ "]+)"',
+                              lambda found: found[1] + str(float(found[2]) + dz).encode() + b'"', data)
+            out.writestr(name, data)
+    session.open(moved)
+    assert session.mesh.vertices[:, 2].min() == pytest.approx(dz, abs=1e-4)
+    number = session.add_color_change(4, "#1B1B1D", "later")["id"]
+    session.fill_all(1)
+    session.height_band(-9, dz + 9, 4)
+    session.height_band(dz + 14, 40, number)
+    session.save()
+    [change] = session.color_changes()
+    gcode = tmp_path / "check.gcode"
+    for report in (slicer.slice_check(session.project.path, str(gcode)), slicer.print_report(session.project.path)):
+        assert report["changes_of_colour"] == [{"toolhead": 4, "z": change["z"], "color": "#1B1B1D", "active": 4}]
+    # The M600 alone does not show where the object is: a dropped one gets it at the same height, five millimetres off.
+    top = max(float(line[3:]) for line in gcode.read_text(encoding="utf-8").splitlines() if line.startswith(";Z:"))
+    assert top == pytest.approx(dz + 20, abs=0.2)

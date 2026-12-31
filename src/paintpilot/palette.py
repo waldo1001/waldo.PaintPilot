@@ -1,4 +1,4 @@
-"""Toolheads and colour mixes, by the number PrusaSlicer uses as paint state."""
+"""Toolheads, colour mixes and second colours, by the number PrusaSlicer uses as paint state."""
 
 from __future__ import annotations
 
@@ -21,6 +21,11 @@ def hexa(color) -> str:
     return "#" + "".join(f"{int(round(c)):02X}" for c in color)
 
 
+def later_number(toolhead: int) -> int:
+    """The paint number of the colour that is loaded during the print. From 255 down, so it stays clear of the mixes."""
+    return 256 - toolhead
+
+
 def blend(colors: list[str], ratios: list[float]) -> str:
     """Estimate how thin alternating layers look: a weighted geometric mean of the reflectances.
 
@@ -35,10 +40,12 @@ def blend(colors: list[str], ratios: list[float]) -> str:
 
 
 class Palette:
-    def __init__(self, colors: list[str], filaments: list[str], mixes: list[dict]):
+    def __init__(self, colors: list[str], filaments: list[str], mixes: list[dict], later: list[dict] | None = None):
         self.colors = list(colors)
         self.filaments = list(filaments) + [""] * (len(colors) - len(filaments))
         self.mixes = [dict(m) for m in mixes]
+        # A second colour per toolhead at most: {"toolhead", "color", "z"}. z is None while there is no height for it.
+        self.later = [dict(row) for row in later or []]
 
     @property
     def tools(self) -> int:
@@ -67,6 +74,8 @@ class Palette:
         for mix in sorted(self.mixes, key=lambda m: m["id"]):
             out.append({"id": mix["id"], "kind": mix.get("kind", "fullspectrum"), "color": self.mix_color(mix),
                         "components": mix["components"]})
+        for row in sorted(self.later, key=lambda r: r["toolhead"]):
+            out.append({"id": later_number(row["toolhead"]), "kind": "later", "color": row["color"], "toolhead": row["toolhead"], "z": row["z"]})
         return out
 
     def table(self) -> dict[int, tuple[int, int, int]]:
@@ -97,7 +106,7 @@ class Palette:
         used = {m["id"] for m in self.mixes}
         if mix_id is None:
             mix_id = next(i for i in range(self.tools + 1, 257) if i not in used)
-            if mix_id > 255:
+            if mix_id >= later_number(self.tools):
                 raise ValueError("no free number left for a mix")
         elif mix_id not in used:
             raise ValueError(f"there is no mix {mix_id}")

@@ -34,6 +34,7 @@ def test_mcp_over_stdio_paints_a_project(tmp_path):
             tools = {t.name for t in (await client.list_tools()).tools}
             assert BRIEF_TOOLS <= tools
             assert {"find_half_painted", "show_parts", "fill_parts", "fill_parts_inside", "band_parts", "finish_unpainted", "look_around", "smooth_edges", "snap_to_parts", "find_patches"} <= tools
+            assert {"color_change_options", "add_color_change", "remove_color_change"} <= tools
 
             async def call(name, **arguments):
                 result = await client.call_tool(name, arguments)

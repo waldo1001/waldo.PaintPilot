@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import threading
@@ -18,11 +19,14 @@ from . import view as views
 from .aftercare import Aftercare
 from .errors import PaintError
 from .paint import ALL_STATES, Change, PaintState
-from .palette import Palette, hexa, rgb
+from .palette import Palette, hexa, later_number, rgb
 from .parttools import PartTools
 
 NO_POLYGON = np.zeros((0, 2), np.float64)
 FRAMES_KEPT = 12
+HAIR = 1e-3  # mm; corners and layers that are this close are at the same height
+MOVED = "The model was moved or resized in the file since it was opened. Open the file again"
+SAME = 5e-5  # mm; PrusaSlicer compares a layer and the height of a change to 1e-4
 
 
 @dataclass
@@ -33,7 +37,7 @@ class Operation:
     inverse: list[Change]
     area: float
     redo: list[Change] | None = None
-    palette: list | None = None  # [colours, mixes] before and after, when the operation changed them
+    palette: list | None = None  # [colours, mixes, second colours] before and after, when the operation changed them
 
 
 class Session(PartTools, Aftercare):
@@ -75,7 +79,7 @@ class Session(PartTools, Aftercare):
                     if part.paint and max(part.paint) >= count:
                         raise PaintError(f"The paint of {part.name} does not fit its mesh")
                     paint.load(part.paint, start)
-                palette = Palette(project.colors, project.filaments, project.mixes)
+                palette = Palette(project.colors, project.filaments, project.mixes, project.later)
                 mixing.look_up(palette.colors, palette.recipes())
                 palette.table()  # every colour and mix must have a colour to show
             except PaintError:
@@ -84,6 +88,14 @@ class Session(PartTools, Aftercare):
                 raise project3.damaged(path, error) from error
             self.project, self.mesh, self.paint, self.ranges = project, mesh, paint, ranges
             self.palette = palette
+            self._measure_heights()
+            self.has_changes = bool(project.later)  # the file has colour changes that saving must keep up to date
+            self.foreign: dict[int, tuple] = {}  # toolhead: a change made elsewhere that stays where it is
+            # What the page tells about the colour changes of the file; "until saved" goes when saving has put it right.
+            self.change_notes: list[str] = [project.change_note] if project.change_note else []
+            self.until_saved: list[str] = []
+            self.moved = False  # by another program: the open model then has the old heights
+            self._open_changes()
             self.cameras: dict[str, views.Camera] = {}
             self.frames: OrderedDict[str, views.Frame] = OrderedDict()
             self.styles: dict[str, str] = {}
@@ -106,6 +118,7 @@ class Session(PartTools, Aftercare):
             self.as_opened = self.first = self.moment()
             self.saved_paint = self._digest()
             self.stamp = os.stat(path).st_mtime_ns
+            self._heights_moved()
             self.version += 1
             self.opened += 1
             return self.info()
@@ -126,7 +139,7 @@ class Session(PartTools, Aftercare):
                 {"part": i + 1, "name": p.name, "triangles": count, "prints_unpainted_with_toolhead": p.extruder}
                 for i, (p, (_, count)) in enumerate(zip(self.project.parts, self.ranges))
             ],
-            "palette": self.palette.entries(),
+            "palette": self.entries(),
             "warnings": self.project.warnings,
             "live_viewer": self.viewer,
         }
@@ -152,6 +165,8 @@ class Session(PartTools, Aftercare):
                     f"{source} was changed by another program since it was opened. Open it again, or save with "
                     "overwrite_newer to put this paint into the changed project."
                 )
+            self._reread()
+            self._refuse_trouble()  # before anything is written
             backup = None
             if os.path.exists(target):
                 backup = target[:-4] + ".before-paintpilot.3mf"
@@ -159,10 +174,18 @@ class Session(PartTools, Aftercare):
                     backup = None
                 else:
                     shutil.copy2(target, backup)
+            changes = self._to_write()
             paint = self._write(target)
+            if changes is not None:  # what was written stays at its height
+                self.palette.later = changes
+                self.has_changes = any(row["z"] is not None for row in changes)
             self.project.path = target
             self.stamp = os.stat(target).st_mtime_ns
             self.settings_changed = False
+            for note in self.until_saved:
+                self.change_notes.remove(note)
+                self.project.warnings.remove(note)
+            self.until_saved = []
             self.saved_at, self.saved_paint = self._place(), self._digest()
             self.version += 1
             out = {"saved": target, "backup_of_previous_file": backup, "painted_triangles": sum(len(p[0]) for p in paint.values())}
@@ -171,19 +194,55 @@ class Session(PartTools, Aftercare):
                 out["warning"] = f"{self._bare():.1f} percent is unpainted. It prints with toolhead " + ", ".join(f"{t} ({c})" for t, c in prints.items()) + ". Tell the user."
             return out
 
+    def _reread(self) -> None:
+        """After another program wrote the file, take what decides the heights from it as it is now."""
+        if os.stat(self.project.path).st_mtime_ns == self.stamp:
+            return
+        fresh = project3.read(self.project.path)
+
+        def heights(parts):
+            return [part.vertices @ part.matrix[2, :3] + part.matrix[2, 3] for part in parts]
+
+        was, now = heights(self.project.parts), heights(fresh.parts)
+        if len(was) != len(now) or any(a.shape != b.shape or not np.allclose(a, b, rtol=0, atol=HAIR) for a, b in zip(was, now)):
+            self.moved = True
+        for name in ("can_change", "layer_height", "first_layer", "other_heights"):
+            setattr(self.project, name, getattr(fresh, name))
+
     def _write(self, target: str) -> dict:
+        self._refuse_trouble()
+        plain = self._in_toolheads()
         paint: dict[int, tuple[dict[int, str], int]] = {}
         for part, (first, count) in zip(self.project.parts, self.ranges):
-            paint.setdefault(part.volume_id, self.paint.strings(first, count))
+            paint.setdefault(part.volume_id, plain.strings(first, count))
         changed = self.settings_changed
         project3.write(self.project.path, target, paint, self.palette.mixes if changed else None,
-                       self.palette.colors if changed else None)
+                       self.palette.colors if changed else None, self._to_write())
         return paint
+
+    def _in_toolheads(self) -> PaintState:
+        """The paint as the file has it: a second colour is the paint of its toolhead. The open paint stays as it is."""
+        mixes = {m["id"] for m in self.palette.mixes}
+        numbers = {later_number(t): t for t in range(1, self.palette.tools + 1) if later_number(t) not in mixes}
+        table = np.arange(256, dtype=np.int16)
+        table[list(numbers)] = list(numbers.values())
+        plain = PaintState(self.mesh)
+        plain.states = np.where(self.paint.states >= 0, table[np.maximum(self.paint.states, 0)], self.paint.states).astype(np.int16)
+        plain.trees = {i: np.where(tree < 256, table[np.minimum(tree, 255)], tree).astype(np.int16) for i, tree in self.paint.trees.items()}
+        return plain
+
+    def _to_write(self) -> list[dict] | None:
+        """The colour changes for the file, or None to leave what it has."""
+        if self.project.can_change or not (self.palette.later or self.has_changes):
+            return None
+        heights = {row["toolhead"]: row["z"] for row in self.color_changes()}
+        return [{**row, "z": heights[row["toolhead"]]} for row in self.palette.later]
 
     def write_copy(self, target: str) -> None:
         """The project as it is now in another file; the open project and what is unsaved in it stay as they are."""
         with self.lock:
             self._need_project()
+            self._reread()
             self._write(target)
 
     def import_v2(self, path: str, copy_colors: bool = True) -> dict:
@@ -220,13 +279,13 @@ class Session(PartTools, Aftercare):
                     if color:
                         self.palette.colors[i] = hexa(rgb(color))
                 self.settings_changed = True
-            return {"imported": report, "palette": self.palette.entries()}
+            return self._told({"imported": report, "palette": self.entries()})
 
     def moment(self) -> dict:
         """What ``restore`` and ``as_it_was`` need to come back to now."""
         with self.lock:
             return {"operation": self.done[-1].number if self.done else 0, "colors": list(self.palette.colors),
-                    "mixes": [dict(m) for m in self.palette.mixes]}
+                    "mixes": [dict(m) for m in self.palette.mixes], "later": [dict(r) for r in self.palette.later]}
 
     def _digest(self) -> str:
         from .memory import digest
@@ -243,8 +302,8 @@ class Session(PartTools, Aftercare):
 
     # ------------------------------------------------------------ paint from outside
 
-    def put_paint(self, text: str, states, trees, colors: list[str], mixes: list[dict]) -> dict:
-        """Replace all paint, the colours and the mixes, as one operation."""
+    def put_paint(self, text: str, states, trees, colors: list[str], mixes: list[dict], later=()) -> dict:
+        """Replace all paint, the colours, the mixes and the second colours, as one operation."""
         with self.lock:
             self._need_project()
             states = np.array(states, np.int16)
@@ -255,8 +314,8 @@ class Session(PartTools, Aftercare):
             for i in set(trees) | set(self.paint.trees):
                 differs[i] = not np.array_equal(trees.get(i), self.paint.trees.get(i))
             changed = np.flatnonzero(differs)
-            before = [list(self.palette.colors), [dict(m) for m in self.palette.mixes]]
-            after = [list(colors), [dict(m) for m in mixes]]
+            before = self._palette_now()
+            after = [list(colors), [dict(m) for m in mixes], [dict(r) for r in later]]
             if before != after:
                 self._set_palette(after, before)
             change = Change(changed, states[changed], {int(i): trees[int(i)] for i in changed if int(i) in trees})
@@ -265,12 +324,13 @@ class Session(PartTools, Aftercare):
             return {"operation": operation.number, "changed_triangles": len(changed)}
 
     def _palette_now(self) -> list:
-        """A copy of the colours and mixes."""
-        return [list(self.palette.colors), [dict(m) for m in self.palette.mixes]]
+        """A copy of the colours, the mixes and the second colours."""
+        return [list(self.palette.colors), [dict(m) for m in self.palette.mixes], [dict(r) for r in self.palette.later]]
 
     def _set_palette(self, wanted: list, other: list) -> None:
-        """Colours and mixes of one side of an operation. Mixes that were made since stay."""
-        colors, mixes = wanted
+        """Colours, mixes and second colours of one side of an operation. Mixes that were made since stay."""
+        colors, mixes, *later = wanted  # a memory from before the second colours has none
+        self.palette.later = [dict(r) for r in later[0]] if later else []
         known = {m["id"] for m in [*mixes, *other[1]]}
         self.palette.colors = list(colors)
         self.palette.mixes = [dict(m) for m in mixes] + [m for m in self.palette.mixes if m["id"] not in known]
@@ -305,7 +365,7 @@ class Session(PartTools, Aftercare):
             if out["options"][0]["fit"] in ("visibly off", "another colour"):
                 share = {row["color"]: row["percent"] for row in self.stats()["colors"]}
                 out["use_of_toolheads_percent"] = {
-                    t: round(share.get(t, 0) + sum(share.get(m["id"], 0) for m in self.palette.mixes if any(p["extruder"] == t for p in m["components"])), 1)
+                    t: round(share.get(t, 0) + share.get(later_number(t), 0) + sum(share.get(m["id"], 0) for m in self.palette.mixes if any(p["extruder"] == t for p in m["components"])), 1)
                     for t in range(1, self.palette.tools + 1)}
                 out["advice"] = ("No mix of these filaments gives this colour. Use the best one and tell the user what is different, "
                                  "or name a filament of this colour and the least used toolhead for it.")
@@ -345,6 +405,291 @@ class Session(PartTools, Aftercare):
             known = ", ".join(str(e["id"]) for e in self.palette.entries())
             raise PaintError(f"Colour {color} is not in the palette ({known}; 0 erases)")
         return int(color)
+
+    # ------------------------------------------------------------ colour changes during the print
+    #
+    # A toolhead prints its first colour up to the change and its later colour above it. Heights are those of the
+    # file, as PrusaSlicer's window slices it: an object may float or be sunk into the bed.
+
+    def _measure_heights(self) -> None:
+        self.printed_by = np.zeros(len(self.mesh.triangles), np.int64)  # the toolhead of what is unpainted
+        for part, (first, count) in zip(self.project.parts, self.ranges):
+            self.printed_by[first : first + count] = part.extruder
+
+    def _nodes(self):
+        """Per triangle and then per leaf: state, lowest, highest and middle height, mm2, toolhead when unpainted.
+        What is below the bed is not printed: its state is -1, like that of a split triangle."""
+        leaves = self.paint.leaves()
+        z = np.concatenate([self.mesh.vertices[:, 2][self.mesh.triangles], leaves.corners[:, :, 2]])
+        printed = (z.max(1) > HAIR) | (z.min(1) > -HAIR)  # the second for a flat bottom on the bed
+        state = np.where(printed, np.concatenate([self.paint.states, leaves.state]), -1)
+        return (state, np.maximum(z.min(1), 0.0), z.max(1), z.mean(1),
+                np.concatenate([self.mesh.areas, leaves.area]), np.concatenate([self.printed_by, self.printed_by[leaves.root]]))
+
+    def _all_paint(self):
+        """Per triangle and then per leaf: state and toolhead when unpainted, also of what is below the bed."""
+        leaves = self.paint.leaves()
+        return np.concatenate([self.paint.states, leaves.state]), np.concatenate([self.printed_by, self.printed_by[leaves.root]])
+
+    def _mixes_of(self, toolhead: int) -> list[int]:
+        return sorted(m["id"] for m in self.palette.mixes if any(c["extruder"] == toolhead for c in m["components"]))
+
+    def _colours_of(self, toolhead: int, state: np.ndarray, printed_by: np.ndarray):
+        """What is printed in the first colour of a toolhead, and what in its later colour."""
+        first = (state == toolhead) | ((state == 0) & (printed_by == toolhead)) | np.isin(state, self._mixes_of(toolhead))
+        return first, state == later_number(toolhead)
+
+    def _first_layer(self, state: np.ndarray, printed_by: np.ndarray) -> float:
+        """Height of the first layer: PrusaSlicer takes the lowest of the toolheads that print."""
+        mixes = {m["id"]: m for m in self.palette.mixes}
+        used = set(printed_by[state == 0].tolist())
+        for number in np.unique(state[state > 0]).tolist():
+            if number in mixes:
+                used |= {c["extruder"] for c in mixes[number]["components"]}
+            else:
+                used.add(number if number <= self.palette.tools else 256 - number)
+        heights = self.project.first_layer
+        return min((heights[t - 1] for t in used if 1 <= t <= len(heights)), default=self.project.layer_height)
+
+    def _layer_of(self, z: float, first: float) -> int:
+        """The layer on which custom G-code at this height comes."""
+        return max(int(np.ceil((z - first - HAIR) / self.project.layer_height)), 0)
+
+    def _height(self, layer: int, first: float) -> float:
+        return round(first + layer * self.project.layer_height, 6)
+
+    def _layers(self, low: float, high: float, first: float, taken: set) -> list[int]:
+        """Free layers from one height to another."""
+        h = self.project.layer_height
+        return [n for n in range(max(int(np.ceil((low - first - HAIR) / h)), 0), int(np.floor((high - first + HAIR) / h)) + 1)
+                if n not in taken]
+
+    def _fingerprint(self, toolhead: int, state: np.ndarray, printed_by: np.ndarray) -> str:
+        """The same as long as the same surface is printed by a toolhead, in the same colours."""
+        first, later = self._colours_of(toolhead, state, printed_by)
+        mine = first | later
+        n, leaves = len(self.mesh.triangles), self.paint.leaves()
+        whole, split = np.flatnonzero(mine[:n]), np.flatnonzero(mine[n:])
+        h = hashlib.sha1()
+        for part in (whole, state[whole], leaves.root[split], leaves.bary[split], state[n:][split]):
+            h.update(np.ascontiguousarray(part).tobytes() + b"|")
+        return h.hexdigest()
+
+    def color_changes(self) -> list[dict]:
+        """Per change: toolhead, z, from, to, and trouble. z is None while there is nothing to change at."""
+        with self.lock:
+            self._need_project()
+            if not self.palette.later:
+                return []
+            state, lowest, highest, _, _, printed_by = self._nodes()
+            first = self._first_layer(state, printed_by)
+            taken = {self._layer_of(z, first) for z in self.project.other_heights}
+            rows, open_rows = [], []
+            for kept in sorted(self.palette.later, key=lambda r: r["toolhead"]):
+                t = kept["toolhead"]
+                before, after = self.palette.colors[t - 1], kept["color"]
+                row = {"toolhead": t, "z": None, "from": before, "to": after, "trouble": ""}
+                rows.append(row)
+                if self.project.can_change:  # it came since this colour was added: nothing would tell the printer to stop
+                    if self._colours_of(t, state, printed_by)[1].any():
+                        row["trouble"] = f"{self.project.can_change} Repaint the areas in {after} first."
+                    continue
+                elsewhere = self.foreign.get(t)
+                if elsewhere and elsewhere[1:] == (after, self._fingerprint(t, state, printed_by)):
+                    row["z"] = elsewhere[0]
+                    taken.add(self._layer_of(row["z"], first))
+                    continue
+                old, new = self._colours_of(t, state, printed_by)
+                if not new.any():
+                    continue  # nothing has the second colour: the first prints as it is
+                if not old.any():
+                    row["trouble"] = (f"Toolhead {t} has nothing left in {before}, so {after} would come out as {before}. "
+                                      f"Paint something in {before}, or repaint the areas in {after}.")
+                    continue
+                top = np.flatnonzero(old)[np.argmax(highest[old])]
+                low, high = float(highest[top]), float(lowest[new].min())
+                open_rows.append((row, kept["z"], low, high, int(state[top])))
+            h = self.project.layer_height
+            fits = {id(row): self._layers(low + h, high, first, taken) for row, _, low, high, _ in open_rows}
+            left = []
+            for found in open_rows:  # first the heights that are there already and still fit
+                row, z = found[0], found[1]
+                layer = None if z is None else self._layer_of(z, first)
+                if layer in fits[id(row)] and layer not in taken and abs(self._height(layer, first) - z) < HAIR:
+                    row["z"] = self._height(layer, first)
+                    taken.add(layer)
+                else:
+                    left.append(found)
+            for row, _, low, high, top in sorted(left, key=lambda found: len(fits[id(found[0])])):  # the narrowest gap first
+                free = [n for n in fits[id(row)] if n not in taken]
+                if free:
+                    layer = min(free, key=lambda n: (round(abs(self._height(n, first) - (low + high) / 2), 3), n))  # a tie: the lower
+                    row["z"] = self._height(layer, first)
+                    taken.add(layer)
+                else:
+                    mix = f" (mix {top})" if top in {m["id"] for m in self.palette.mixes} else ""
+                    row["trouble"] = (f"Toolhead {row['toolhead']} needs {row['from']} up to {low:.1f} mm{mix} and {row['to']} from "
+                                      f"{high:.1f} mm. One colour must be finished before the other starts.")
+            return rows
+
+    def entries(self) -> list[dict]:
+        """The palette, with the height at which each second colour comes."""
+        with self.lock:
+            heights = {row["toolhead"]: row["z"] for row in self.color_changes()}
+            return [{**e, "z": heights[e["toolhead"]]} if e["kind"] == "later" else e for e in self.palette.entries()]
+
+    def _trouble(self) -> list[str]:
+        return [row["trouble"] for row in self.color_changes() if row["trouble"]]
+
+    def _told(self, result: dict) -> dict:
+        if self.palette.later and (trouble := self._trouble()):
+            result["color_change_trouble"] = trouble
+        return result
+
+    def _refuse_trouble(self) -> None:
+        if self.moved and self.palette.later:
+            raise PaintError(f"{MOVED} before saving: a toolhead has a second colour, and its height would be wrong.")
+        if trouble := self._trouble():
+            raise PaintError(" ".join(trouble))
+
+    def _open_changes(self) -> None:
+        """Give what a toolhead prints above its change the second colour. A change that does not suit the paint, made
+        elsewhere, keeps its height for as long as that paint stays as it is."""
+        if not self.palette.later:
+            return
+        for row in self.palette.later:
+            t = row["toolhead"]
+            state, _, _, middle, _, printed_by = self._nodes()
+            above = ((state == t) | ((state == 0) & (printed_by == t))) & (middle >= row["z"] - HAIR)
+            if above.any():
+                self.paint.apply(self.paint.fill_change(above, later_number(t)))
+        state, _, highest, _, _, printed_by = self._nodes()
+        stored = {row["toolhead"]: row["z"] for row in self.palette.later}
+        elsewhere = {}
+        for row in self.color_changes():
+            t = row["toolhead"]
+            if row["z"] is None or row["trouble"]:
+                elsewhere[t] = (stored[t], row["to"], self._fingerprint(t, state, printed_by))
+            old, new = self._colours_of(t, state, printed_by)
+            if row["trouble"] and old.any() and new.any():
+                self._note(f"Toolhead {t} changes colour at {stored[t]:g} mm, through paint. It is shown as it prints. "
+                           "It can be saved as long as the paint of that toolhead stays as it is.")
+            elif not row["trouble"] and (np.isin(state, self._mixes_of(t)) & (highest > stored[t] + HAIR)).any():
+                self._note(f"Toolhead {t} changes colour at {stored[t]:g} mm, and a mix that uses it goes higher. "
+                           "Above the change the mix prints another colour, which PaintPilot does not show.")
+        self.foreign = elsewhere
+
+    def _note(self, text: str) -> None:
+        self.project.warnings.append(text)
+        self.change_notes.append(text)
+
+    def _heights_moved(self) -> None:
+        """A height that no longer fits the file, for instance after another layer height, has to be saved."""
+        rows = self._to_write()
+        if rows is None:
+            return
+        heights = {row["toolhead"]: row["z"] for row in rows}
+        for row in self.project.later:
+            t, was, now = row["toolhead"], row["z"], heights.get(row["toolhead"])
+            if now is None or abs(now - was) > SAME:
+                then = "It is taken out when you save." if now is None else f"PaintPilot puts it at {now:g} mm. Save to have that in the file."
+                self._note(f"The colour change of toolhead {t} is at {was:g} mm in the file, which does not fit. {then}")
+                self.until_saved.append(self.change_notes[-1])
+                self.settings_changed = True
+
+    def color_change_options(self, z_from: float, z_to: float) -> dict:
+        """Toolheads that could print something between these heights in an extra colour."""
+        with self.lock:
+            self._need_project()
+            if self.project.can_change or self.moved:
+                return {"reason": self.project.can_change or f"{MOVED}."}
+            if not z_to >= z_from:
+                raise PaintError("z_to must not be below z_from")
+            state, lowest, highest, _, area, printed_by = self._nodes()
+            first = self._first_layer(state, printed_by)
+            taken = {self._layer_of(z, first) for z in self.project.other_heights}
+            taken |= {self._layer_of(row["z"], first) for row in self.color_changes() if row["z"] is not None}
+            h = self.project.layer_height
+            changed = {row["toolhead"] for row in self.palette.later}
+            out = []
+            for t in range(1, self.palette.tools + 1):
+                if t in changed:
+                    continue
+                groups = []
+                for number in (t, 0, *self._mixes_of(t)):
+                    mine = (state == number) & (printed_by == t) if number == 0 else state == number
+                    if mine.any():
+                        groups.append({"color": number, "mm2": round(float(area[mine].sum()), 1),
+                                       "z_from": round(float(lowest[mine].min()), 3), "z_to": round(float(highest[mine].max()), 3)})
+                bottom = min((g["z_from"] for g in groups), default=None)
+                top = max((g["z_to"] for g in groups), default=None)
+                # A mix keeps using what is loaded at the start, so with a new colour there it is always in the way.
+                mixes = self._mixes_of(t)
+                not_first = [g for g in groups if g["color"] in mixes or g["z_from"] < z_to + h - HAIR]
+                not_later = [g for g in groups if g["z_to"] > z_from - h + HAIR]
+                extra = None
+                if not not_first and (bottom is None or self._layers(z_to + h, bottom, first, taken)):
+                    extra = "first"
+                elif not not_later and self._layers((top or 0) + h, z_from, first, taken):
+                    extra = "later"
+                blocked = [] if extra else min(not_first, not_later, key=lambda rows: sum(g["mm2"] for g in rows))
+                out.append({"toolhead": t, "color": self.palette.colors[t - 1], "used_from": bottom, "used_to": top,
+                            "extra": extra, "blocked_by": blocked})
+            return {"toolheads": out}
+
+    def add_color_change(self, toolhead: int, color: str, extra: str) -> dict:
+        """Give a toolhead a second colour. extra: 'first' loads the new colour at the start, 'later' during the print."""
+        with self.lock:
+            self._need_project()
+            if self.project.can_change or self.moved:
+                raise PaintError(self.project.can_change or f"{MOVED}.")
+            if not 1 <= toolhead <= self.palette.tools:
+                raise PaintError(f"toolhead {toolhead} does not exist")
+            if any(row["toolhead"] == toolhead for row in self.palette.later):
+                raise PaintError(f"Toolhead {toolhead} has a colour change already, and it can have one.")
+            if extra not in ("first", "later"):
+                raise PaintError("extra is 'first' (the new colour is loaded at the start) or 'later' (during the print)")
+            number = later_number(toolhead)
+            if any(m["id"] == number for m in self.palette.mixes):
+                raise PaintError(f"Number {number} is a mix already, so toolhead {toolhead} cannot have a second colour.")
+            color = hexa(rgb(color))
+            before = self._palette_now()
+            changes = []
+            if extra == "first":  # what is there keeps its colour, which is now the one that comes later
+                state, printed_by = self._all_paint()
+                mine = (state == toolhead) | ((state == 0) & (printed_by == toolhead))
+                changes = [c for c in [self.paint.fill_change(mine, number)] if len(c)]
+                self.palette.later.append({"toolhead": toolhead, "color": self.palette.colors[toolhead - 1], "z": None})
+                self.palette.colors[toolhead - 1] = color
+                for mix in self.palette.mixes:
+                    if mix["id"] in self._mixes_of(toolhead):
+                        mix.pop("color", None)
+                mixing.look_up(self.palette.colors, self.palette.recipes())
+                new = toolhead
+            else:
+                self.palette.later.append({"toolhead": toolhead, "color": color, "z": None})
+                new = number
+            self._palette_operation(f"colour change on toolhead {toolhead}", new, changes, before)
+            out = next(e for e in self.entries() if e["id"] == new)
+            return self._told({**out, "mixes_that_change": self._mixes_of(toolhead)})
+
+    def remove_color_change(self, toolhead: int) -> dict:
+        with self.lock:
+            self._need_project()
+            row = next((r for r in self.palette.later if r["toolhead"] == toolhead), None)
+            if row is None:
+                raise PaintError(f"Toolhead {toolhead} has no colour change")
+            if (self._all_paint()[0] == later_number(toolhead)).any():
+                raise PaintError(f"Repaint the areas in {row['color']} first.")
+            before = self._palette_now()
+            self.palette.later.remove(row)
+            self._palette_operation(f"no colour change on toolhead {toolhead}", -1, [], before)
+            return self._told({"removed": toolhead})
+
+    def _palette_operation(self, text: str, color: int, changes: list[Change], before: list) -> None:
+        operation = self._commit(text, color, changes)
+        operation.palette = [before, self._palette_now()]
+        self.settings_changed = True
 
     # ------------------------------------------------------------ views
 
@@ -388,7 +733,7 @@ class Session(PartTools, Aftercare):
             self.cameras[name], self.styles[name] = camera, style
             return name
 
-    def restore(self, operation: int, colors: list[str], mixes: list[dict]) -> dict:
+    def restore(self, operation: int, colors: list[str], mixes: list[dict], later=()) -> dict:
         """Take back everything after this operation, and the colours that were changed since. New mixes stay in the palette."""
         with self.lock:
             self._need_project()
@@ -396,25 +741,29 @@ class Session(PartTools, Aftercare):
             out = self.undo(count) if count else {"undone": []}
             old = {m["id"]: dict(m) for m in mixes}
             back = [old.get(m["id"], m) for m in self.palette.mixes]
-            if back != self.palette.mixes or colors != self.palette.colors:
+            def told(rows):  # the height follows from the paint
+                return sorted((r["toolhead"], r["color"]) for r in rows)
+
+            if back != self.palette.mixes or colors != self.palette.colors or told(later) != told(self.palette.later):
                 self.palette.colors, self.palette.mixes = list(colors), back
+                self.palette.later = [dict(r) for r in later]
                 self.settings_changed = True
                 self.version += 1
             return out
 
-    def as_it_was(self, operation: int, colors: list[str], mixes: list[dict]):
+    def as_it_was(self, operation: int, colors: list[str], mixes: list[dict], later=()):
         """States, split triangles and palette after this operation. The history and the open paint stay as they are."""
         with self.lock:
             self._need_project()
-            later = [o for o in self.done if o.number > operation]
-            again = [[self.paint.apply(c) for c in reversed(o.inverse)] for o in reversed(later)]
+            since = [o for o in self.done if o.number > operation]
+            again = [[self.paint.apply(c) for c in reversed(o.inverse)] for o in reversed(since)]
             try:
                 states, leaves = self.paint.states.copy(), self.paint.leaves()
             finally:
                 for changes in reversed(again):
                     for change in reversed(changes):
                         self.paint.apply(change)
-            return states, leaves, Palette(colors, self.palette.filaments, mixes).entries()
+            return states, leaves, Palette(colors, self.palette.filaments, mixes, later).entries()
 
     def frame(self, view: str) -> views.Frame:
         """Current picture data of a view; drawn again when the paint changed."""
@@ -842,7 +1191,7 @@ class Session(PartTools, Aftercare):
         triangles = len(np.unique(np.concatenate([c.triangles for c in changes])))
         if not preview:
             operation = self._commit(text, color, changes)
-            return {"operation": operation.number, "changed_mm2": round(operation.area, 2), "triangles": triangles}
+            return self._told({"operation": operation.number, "changed_mm2": round(operation.area, 2), "triangles": triangles})
         before = self._area(color)
         inverse = [self.paint.apply(c) for c in changes]
         frames, self.frames = self.frames, OrderedDict()

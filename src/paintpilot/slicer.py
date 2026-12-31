@@ -341,17 +341,50 @@ def create_project(
     run(arguments, output, 600)
 
 
+def _slice(project: str, target: str) -> None:
+    """G-code of a project with its objects where the file has them, as PrusaSlicer's window slices it: the command line
+    would otherwise put a floating or sunk object on the bed, and the heights would be others."""
+    arguments = [project, "--binary-gcode=0", "--export-gcode"]
+    try:
+        run([*arguments, "--no-ensure-on-bed"], target, 3600)
+    except SlicerError as error:
+        if "outside of the print volume" not in str(error):
+            raise
+        run(arguments, target, 3600)  # everything is under the bed; this sliced before, and there is nothing to change at
+
+
+class _ColourChanges:
+    """The colour changes of a G-code, one per M600: toolhead and colour from the line before, and which toolhead was active."""
+
+    def __init__(self):
+        self.found: list[dict] = []
+        self.z, self.tool, self.told = None, 0, None
+
+    def read(self, line: str) -> None:
+        if line.startswith(";Z:"):
+            self.z = float(line[3:])
+        elif found := re.match(r"T(\d+)\b", line):
+            self.tool = int(found[1])
+        elif found := re.match(r";COLOR_CHANGE,T(\d+),(#[0-9a-fA-F]{6})", line):
+            self.told = int(found[1]) + 1, found[2].upper()
+        elif re.match(r"M600\b", line) and self.told:
+            self.found.append({"toolhead": self.told[0], "z": self.z, "color": self.told[1], "active": self.tool + 1})
+            self.told = None
+
+
 def print_report(project: str) -> dict:
     """Slice in the background; time, filament per toolhead, and what of it goes into the wipe tower."""
     with tempfile.TemporaryDirectory() as folder:
         target = os.path.join(folder, "check.gcode")
-        run([project, "--binary-gcode=0", "--export-gcode"], target, 3600)
+        _slice(project, target)
         tool, tower = 0, False
         changes, used, wasted = {}, {}, {}
         told: dict[str, str] = {}
+        swaps = _ColourChanges()
         with open(target, encoding="utf-8", errors="replace") as lines:
             for line in lines:
                 line = line.lstrip(" ")  # the CORE One INDX indents its tool changes
+                swaps.read(line)
                 first = line[:1]
                 if first == "G":
                     if line[1] == "1" and (found := re.search(r" E(-?[\d.]+)", line.split(";", 1)[0])):
@@ -377,23 +410,25 @@ def print_report(project: str) -> dict:
             rows.append({"toolhead": i + 1, "grams": weight, "tower_grams": round(weight * min(share, 1.0), 1), "changes": changes.get(i, 0)})
         return {"time": next((v for k, v in told.items() if k.startswith("estimated")), "?"), "toolheads": rows,
                 "grams": round(sum(grams), 1), "tower_grams": round(sum(r["tower_grams"] for r in rows), 1),
-                "changes": sum(changes.values()), "cost": round(sum(cost), 2) if cost else None}
+                "changes": sum(changes.values()), "cost": round(sum(cost), 2) if cost else None, "changes_of_colour": swaps.found}
 
 
 def slice_check(project: str, gcode: str | None = None) -> dict:
     """Slice and report which toolheads the G-code really uses, by changes and filament."""
     with tempfile.TemporaryDirectory() as folder:
         target = gcode or os.path.join(folder, "check.gcode")
-        run([project, "--binary-gcode=0", "--export-gcode"], target, 3600)
+        _slice(project, target)
         changes: dict[int, int] = {}
         summary = {}
+        swaps = _ColourChanges()
         with open(target, encoding="utf-8", errors="replace") as lines:
             for line in lines:
                 line = line.lstrip(" ")
+                swaps.read(line)
                 if line[:1] == "T" and (found := re.match(r"T(\d+)\b", line)):
                     tool = int(found.group(1)) + 1
                     changes[tool] = changes.get(tool, 0) + 1
                 elif line.startswith("; filament used [g]") or line.startswith("; estimated printing time (normal"):
                     key, _, value = line[2:].partition("=")
                     summary[key.strip()] = value.strip()
-        return {"tool_changes": dict(sorted(changes.items())), **summary, "gcode": gcode}
+        return {"tool_changes": dict(sorted(changes.items())), **summary, "changes_of_colour": swaps.found, "gcode": gcode}

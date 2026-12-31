@@ -79,6 +79,7 @@ def record(folder: str, command: str) -> dict:
                     "states": base64.b64encode(session.paint.states.astype("<i2").tobytes()).decode(),
                     "trees": {str(i): [int(t) for t in tokens] for i, tokens in sorted(session.paint.trees.items())},
                     "colors": list(session.palette.colors), "mixes": [dict(m) for m in session.palette.mixes],
+                    "later": [dict(r) for r in session.palette.later],
                     "palette": {str(e["id"]): e["color"] for e in session.palette.entries()},
                 })
     finally:
