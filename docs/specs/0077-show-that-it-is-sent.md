@@ -1,7 +1,7 @@
 ---
 issue: 77
 title: The page shows at once that a message was sent
-status: approved
+status: built
 approved: 2026-12-31, by waldo in the chat with Claude, who asked "Do you approve spec 0077 as written?": "yes"
 depends: []
 ---
@@ -101,3 +101,23 @@ Proposed by Claude, approved with the spec:
 None.
 
 ## 11. Built
+
+Built as in section 5, in `app.js` only. The facts of section 4 still held after 0063, 0080 and 0054. The button *Finish in detail* under a failed answer (0054) sends the same way and behaves the same.
+
+**Different from this spec.** Nothing in the behaviour. Two details the contract did not say:
+
+- The pictures in the box are at most 240 pixels wide and high, the size the chat keeps them at.
+- When the long line appears and the chat was at its end, the chat is scrolled to its end again: the line is longer, and its box was cut off without that.
+
+**Measured.** In headless Chromium with a stand-in for Claude Code, 21 cases: each criterion of section 6 (5 once with a refusal and once without a connection), the ways to send, another model, 1.6 and 2.4 seconds, and another request of the chat while a message is on its way (*Take this back* and the pace answered, and the pace without a connection). On the `app.js` of `origin/main` 20 failed; the one that passed only asks that the long line is not shown. With the change all 21 passed. The named mutation broke the cases of criteria 5 (refused) and 6, and the example sentence without Claude Code. The message was drawn in under 1 ms after the click. Section 8, on the `medallion` of `tests/scenes.py` with 4 spots, a long text, a picture and an empty `NUMBA_CACHE_DIR`: PaintPilot had the message after 6.0 s, the long line came at 2.0 s, at 1280 and at 800 pixels wide. `node --check` passed.
+
+**Found in review and repaired.** Every request of the chat ended the message that was on its way, also *Take this back* and the pace: `endSending` took that message when none was named. The boxes vanished, *Send* worked again and a second message could be sent, against section 5 and criteria 1, 2 and 4. Now only its own request and another model end it. The three last cases above failed before the repair and passed after it.
+
+**Worth knowing.**
+
+- *Send* with nothing typed, marked or attached shows a box with `Fix this.` until PaintPilot refuses it.
+- Between the answer of PaintPilot and the next drawing of the chat his message is not there for a moment, because the boxes go before the chat is read, as section 5 says.
+- A page that is loaded again during the preparation does not know of the message and shows nothing until PaintPilot answers.
+- In the real program no other model can be opened during the preparation, which holds the project. The case of another model was made with a wait before that.
+
+**Not tested.** With the real Claude Code. A model large enough to take minutes. A real mouse and keyboard with a user's browser, Safari, Firefox, and the page on Windows or Linux.

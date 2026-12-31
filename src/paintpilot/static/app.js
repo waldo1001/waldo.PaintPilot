@@ -362,7 +362,7 @@ async function refresh() {
   $('file').title = state.project.path;
   // Another model, perhaps opened in another tab: a message that waits for Claude Code was for the old one.
   // The pace is that of the project: while this one loads none is shown or sent, and the chat fills it in again.
-  if (state.mesh !== meshKey) { if (printed?.result) delete printed.result.file, delete printed.result.keep; $('pace').value = ''; chatVersion = null; awaiting = null; if (need?.what === 'claude') dismissNeed(); closeHand(); spots = []; pictures = []; showSpots(); review = null; showReview(); compare(false); choices.forEach(dropLayer); choices = []; shownChoices = ''; say('Loading the model...'); await loadMesh(); meshKey = state.mesh; say(''); }
+  if (state.mesh !== meshKey) { if (printed?.result) delete printed.result.file, delete printed.result.keep; $('pace').value = ''; chatVersion = null; awaiting = null; if (need?.what === 'claude') dismissNeed(); closeHand(); endSending(sending); spots = []; pictures = []; showSpots(); review = null; showReview(); compare(false); choices.forEach(dropLayer); choices = []; shownChoices = ''; say('Loading the model...'); await loadMesh(); meshKey = state.mesh; say(''); }
   showExample(state);
   await loadPaint();
   lastLog = state.log; await loadOld(lastLog); await loadChoices(state.variations);
@@ -404,7 +404,7 @@ function unused() {
 }
 
 async function clickSentence({ text, step }) {
-  if (clicking || working) return;
+  if (clicking || working || sending) return;
   clicking = true;
   showQuick();
   const model = meshKey;
@@ -687,12 +687,65 @@ function turnTo(name) {
 }
 $('tabs').onclick = (e) => { if (e.target.dataset.page) turnTo(e.target.dataset.page); };
 
+// A message on its way. PaintPilot first works out what it points at, which can take minutes, and until then it
+// answers nothing: so the page shows the message itself.
+let sending = null;  // { text, pictures, spots, since }
+const PREPARING = 'Preparing your model. The first time this can take a few minutes.';
+const toEnd = () => { $('talk').scrollTop = $('talk').scrollHeight; };
+
+// His message and the line under it, until the chat has the message.
+function sendingBoxes() {
+  const mine = element('div', { className: 'said you sending' });
+  if (sending.spots.length) mine.append(element('div', {}, sending.spots.map((_, i) => `Spot ${i + 1}`).join('   ')));
+  mine.append(...sending.pictures.map((p) => element('img', { src: p, alt: 'Picture you gave', style: 'max-width:min(240px, 100%); max-height:240px', onload: toEnd })), sending.text);
+  const line = element('span', { className: 'working' }, Date.now() - sending.since < 2000 ? 'Sending...' : PREPARING);
+  return [mine, element('div', { className: 'said paintpilot sending' }, line)];
+}
+
+function startSending(body) {
+  // Without a text, the words that the server uses.
+  const text = body.text.trim() || (body.whole ? 'Finish this in detail.' : body.look ? `Paint this model in the look ${body.look}.` : body.pictures?.length ? 'Paint it like this picture.' : 'Fix this.');
+  const message = sending = { text, pictures: body.pictures || [], spots: body.spots || [], since: Date.now() };
+  $('talk').append(...sendingBoxes());
+  toEnd();
+  showSendButton();
+  setTimeout(() => {
+    const list = $('talk'), line = list.querySelector('.sending .working');
+    if (sending !== message || !line) return;
+    const low = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
+    line.textContent = PREPARING;  // two lines
+    if (low) toEnd();
+  }, 2000);
+  return message;
+}
+
+// Only the message that is named: another request of the chat names none. A message that ends after another model
+// appeared leaves the next one alone.
+function endSending(message) {
+  if (!message || message !== sending) return;
+  sending = null;
+  $('talk').querySelectorAll('.sending').forEach((e) => e.remove());
+  showSendButton();
+}
+
+function showSendButton() {
+  const off = working || Boolean(sending);
+  $('send').disabled = off;
+  $('send').style.opacity = off ? 0.5 : 1;
+}
+
 // `done` clears what was sent, also when it only goes through at a later Try again. `without` is done instead of
 // the window when Claude Code is not there.
 async function chat(body, done, without) {
   const mine = round, model = meshKey;
+  let message;
+  if (body.do === 'send') {
+    if (sending) return false;  // one at a time
+    message = startSending(body);
+  }
   try {
     const result = await (await fetch('/api/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
+    endSending(message);  // before the chat is drawn again, so that it is never there twice
     if (result.needs) {
       say('');
       if (result.needs === 'claude') claudeReady = Promise.resolve(false);
@@ -705,7 +758,7 @@ async function chat(body, done, without) {
     if (result.sent) { awaiting = { id: result.sent + 1, body }; claudeReady = Promise.resolve(true); done?.(); }
     await refreshChat();
     return !result.error;
-  } catch (e) { say('No connection with PaintPilot'); return false; }
+  } catch (e) { endSending(message); say('No connection with PaintPilot'); return false; }
 }
 
 // Colour codes in an answer get a small swatch.
@@ -772,13 +825,15 @@ async function refreshChat() {
     }
     list.replaceChildren(...boxes);
   }
+  if (sending && !state.busy) list.append(...sendingBoxes());  // a busy chat has the message already
   if (low) list.scrollTop = list.scrollHeight;
   if (!$('model').options.length) $('model').append(...Object.entries(state.models).map(([value, name]) => element('option', { value }, name)));
   // Only when the chat says another one: drawing it again keeps what he picked and did not send yet.
   if (state.model !== toldModel) $('model').value = toldModel = state.model;
   if (!$('pace').options.length) $('pace').append(...Object.entries(state.paces).map(([value, name]) => element('option', { value }, name)));
   $('pace').value = pace = state.pace;
-  $('stop').hidden = !state.busy; $('send').disabled = state.busy; $('send').style.opacity = state.busy ? 0.5 : 1;
+  $('stop').hidden = !state.busy;
+  showSendButton();
 }
 
 const READY = {
