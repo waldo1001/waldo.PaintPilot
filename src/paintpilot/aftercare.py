@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import numpy as np
 
-from . import leftovers, mixing, smooth
+from . import kernels, leftovers, mixing, smooth
 from .errors import PaintError
 from .paint import ALL_STATES, Change
 from .palette import Palette, hexa, rgb
 
 SHOWN = 12  # doubtful places at a time
+LARGE_MIX = 150.0  # mm2; above it the layers of a mix show as stripes
 
 
 class Aftercare:
@@ -26,7 +27,48 @@ class Aftercare:
             doubts = self._doubts([p for p in places if p.kind != "missed" or p.thing])
             if missed:
                 self._repaint(missed, f"check: {len(missed)} missed bits")
-            return {"repaired": len(missed), "repaired_mm2": round(sum(p.area for p in missed), 2), "doubts": doubts}
+            had = sum(area for _, area in self._large_mixes(states, leaves))
+            has = sum(area for _, area in self._large_mixes(self.paint.states, self.paint.leaves()))
+            return {"repaired": len(missed), "repaired_mm2": round(sum(p.area for p in missed), 2), "doubts": doubts,
+                    "mixed": self.large_mixes() if has > had + 1 else None}
+
+    def large_mixes(self) -> dict:
+        """Connected areas in a mix that are so large that its layers show as stripes."""
+        with self.lock:
+            self._need_project()
+            patches = self._large_mixes(self.paint.states, self.paint.leaves())
+            colors: dict[int, float] = {}
+            for color, area in patches:
+                colors[color] = colors.get(color, 0.0) + area
+            total = sum(colors.values())
+            return {"limit_mm2": LARGE_MIX, "found": len(patches), "mm2": round(total, 1),
+                    "percent": round(100 * total / float(self.mesh.areas.sum()), 1),
+                    "colors": [{"color": c, "mm2": round(a, 1)} for c, a in sorted(colors.items(), key=lambda row: -row[1])]}
+
+    def _large_mixes(self, states, leaves) -> list[tuple[int, float]]:
+        """Colour and mm2 of each, largest first."""
+        label, count, _ = smooth.patches(self.mesh.neighbors, states, leaves.state, *self._links_of(states, leaves))
+        used = label >= 0
+        area = np.concatenate([self.mesh.areas, leaves.area])
+        size = np.bincount(label[used], weights=area[used], minlength=count)
+        color = np.zeros(count, np.int64)
+        color[label[used]] = np.concatenate([states, leaves.state])[used]
+        large = np.flatnonzero((color > self.palette.tools) & (size >= LARGE_MIX))
+        return [(int(color[i]), float(size[i])) for i in large[np.argsort(-size[large], kind="stable")]]
+
+    def _links_of(self, states, leaves):
+        """Neighbours at split triangles, as ``PaintState.links`` has them, also for paint from before."""
+        if leaves is self.paint.leaves():
+            return self.paint.links()
+        roots = np.unique(leaves.root)
+        tree_of = np.full(len(states), -1, np.int64)
+        tree_of[roots] = np.arange(len(roots))
+        pairs = kernels.split_links(leaves.tree, leaves.bary, roots, tree_of, self.mesh.neighbors, self.mesh.triangles)
+        both = np.concatenate([pairs, pairs[:, ::-1]])
+        both = both[np.argsort(both[:, 0], kind="stable")]
+        first = np.zeros(len(states) + len(leaves.root) + 1, np.int64)
+        np.add.at(first, both[:, 0] + 1, 1)
+        return np.cumsum(first), both[:, 1].copy()
 
     def thin_details(self) -> dict:
         """Loose painted details that are too narrow for the nozzle."""

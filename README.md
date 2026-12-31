@@ -87,6 +87,8 @@ browser with a chat next to it. You can open an STL, an OBJ or a PrusaSlicer 3.0
 - **Click on the model to mark a spot**, then say "this should be green too" or only "correct this". You can mark up to eight spots.
 - Name any colour. PaintPilot looks up which filament or mix comes closest, with the colours PrusaSlicer itself shows, and says so when
   your filaments cannot make it. *By hand, colours* does the same without the chat.
+- **Large surfaces in a plain filament**: a mix prints as alternating layers, which show as stripes on a large area. So the chat keeps mixes
+  for small details, and says under its answer when a large area is in a mix.
 - *Take this back* puts the model back as it was before that message, later changes included. Nothing is written to the file until you press *Save*.
 - *Before / after* puts a line over the model that you can drag: the old paint left, the new paint right. Compare with your last
   message, an earlier one, or the file as you opened it.
@@ -111,6 +113,7 @@ browser with a chat next to it. You can open an STL, an OBJ or a PrusaSlicer 3.0
 
 The *Print* tab looks ahead: time, filament and tool changes, and how much of it goes into the wipe tower; painted details that are too
 narrow for the nozzle, to remove or to widen; and a small colour test with one block per mix, because the screen only predicts a mix.
+It also says when a large area is in a mix.
 
 The chat can only use the paint tools, not other files or programs. Pictures of the model go to Claude.
 

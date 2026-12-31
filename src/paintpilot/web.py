@@ -297,6 +297,8 @@ def build(session: Session, chat=None, keeper=None, asked: str | None = None) ->
         if name in ("save_look", "remove_look"):
             return {"looks": library.save_look(session, body["name"]) if name == "save_look" else library.remove_look(body["name"])}
         with session.lock:
+            if name == "large_mixes":
+                return session.large_mixes()
             if name == "thin_details":
                 return session.thin_details()
             if name == "change_thin_details":

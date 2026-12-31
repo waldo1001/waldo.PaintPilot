@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from conftest import cube, sphere
 
-from paintpilot import leftovers
+from paintpilot import aftercare, leftovers
 from paintpilot.errors import PaintError
 
 
@@ -176,3 +176,87 @@ def test_what_was_taken_back_gets_no_name(blocks):
     session.painted_things({"operation": done.number}, [("block", None)])
     session.undo()
     assert session.name_painted(0) == [] and session.painted == {}
+
+
+# ------------------------------------------------------------ large areas in a mix
+
+# cube(20, cells=4): 32 triangles per face of 400 mm2; a square of the grid is two triangles, 25 mm2.
+FACE, SQUARE = 32, 2
+
+
+@pytest.fixture
+def grid(open_mesh):
+    return open_mesh(cube(20, cells=4))
+
+
+def triangles(session, *ranges):
+    chosen = np.zeros(len(session.mesh.triangles), bool)
+    for first, count in ranges:
+        chosen[first:first + count] = True
+    return chosen
+
+
+def mix(session):
+    return session.define_mix([(1, 0.5), (2, 0.5)])["id"]
+
+
+def test_a_large_area_in_a_mix_is_found(grid):
+    number = mix(grid)
+    paint(grid, triangles(grid, (0, FACE)), number)
+    assert grid.large_mixes() == {"limit_mm2": 150.0, "found": 1, "mm2": 400.0, "percent": 16.7, "colors": [{"color": number, "mm2": 400.0}]}
+
+
+def test_small_areas_in_a_mix_are_fine(grid):
+    paint(grid, triangles(grid, (0, SQUARE), (FACE, SQUARE)), mix(grid))
+    assert grid.large_mixes() == {"limit_mm2": 150.0, "found": 0, "mm2": 0.0, "percent": 0.0, "colors": []}
+
+
+def test_a_large_area_in_a_plain_filament_is_fine(grid):
+    mix(grid)
+    paint(grid, triangles(grid, (0, FACE)), 2)
+    assert grid.large_mixes()["found"] == 0
+
+
+def test_the_limit_counts_per_area(grid, monkeypatch):
+    paint(grid, triangles(grid, (0, FACE)), mix(grid))
+    monkeypatch.setattr(aftercare, "LARGE_MIX", 400.0)
+    assert grid.large_mixes()["found"] == 1
+    monkeypatch.setattr(aftercare, "LARGE_MIX", 401.0)
+    assert grid.large_mixes()["found"] == 0
+
+
+def test_the_colours_come_largest_first(grid):
+    first, second = mix(grid), grid.define_mix([(1, 0.25), (3, 0.75)])["id"]
+    paint(grid, triangles(grid, (0, 8 * SQUARE)), first)  # half a face, 200 mm2
+    paint(grid, triangles(grid, (2 * FACE, FACE), (4 * FACE, FACE)), second)  # two faces that share an edge
+    found = grid.large_mixes()
+    assert [row["color"] for row in found["colors"]] == [second, first]
+    assert found["colors"][0]["mm2"] == 800.0 and found["mm2"] == 1000.0
+
+
+def test_the_check_warns_only_about_new_ones(grid):
+    number = mix(grid)
+    paint(grid, triangles(grid, (0, FACE)), number)
+    before = {**grid.moment(), "operation": grid.operations}
+    paint(grid, triangles(grid, (FACE, FACE)), 2)
+    assert grid.check(**before)["mixed"] is None
+    paint(grid, triangles(grid, (2 * FACE, FACE)), number)
+    assert grid.check(**before)["mixed"]["found"] > 0
+
+
+def test_the_check_sees_split_triangles_as_they_were(grid):
+    """Paint that splits triangles: the areas of before are measured on the splits of before."""
+    number = mix(grid)
+    view = grid.look("front")
+    paint(grid, np.ones(len(grid.mesh.triangles), bool), 1)
+    grid.brush(view, [(500, 500)], number, 9)
+    assert grid.large_mixes()["found"] == 1 and len(grid.paint.leaves().root)
+    before = {**grid.moment(), "operation": grid.operations}
+    then = grid._large_mixes(grid.paint.states, grid.paint.leaves())
+    grid.brush(view, [(500, 500)], 2, 1)  # inside the mix: less mix than before
+    states, leaves, _ = grid.as_it_was(**before)
+    assert leaves is not grid.paint.leaves() and grid._large_mixes(states, leaves) == then
+    assert grid.check(**before)["mixed"] is None
+    before = {**grid.moment(), "operation": grid.operations}
+    grid.undo(grid.operations)
+    assert grid.check(**before)["mixed"] is None

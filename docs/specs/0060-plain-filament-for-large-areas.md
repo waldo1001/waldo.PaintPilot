@@ -1,7 +1,7 @@
 ---
 issue: 60
 title: Large surfaces in a plain filament, mixes only for details
-status: approved
+status: built
 approved: 2026-12-31, by waldo in the chat with Claude, who asked "Do you approve spec 0060 with these four choices?": "yes, approve 0060 and merge it when CI is green"
 depends: []
 ---
@@ -158,4 +158,34 @@ Proposed by Claude, approved by waldo in the chat on 2026-12-31:
 
 ## 11. Built
 
-Filled in when it lands: deviations, measured results, what was not tested.
+As written, with these notes.
+
+- Section 4 was checked again on a32167e: the facts about the code hold. The measurements on the maintainer's own models were not repeated.
+- Added beyond the letter: `aftercare.py` has `_links_of`, which does what `PaintState.links` does, also for the paint from before the message. Two more tests (the colours largest first, and
+  split triangles as they were before). A sentence about the *Print* tab and a bullet in `README.md`, and a row in `docs/TESTED.md`.
+
+The real runs of section 8 (Claude Code, Sonnet, a medallion from `tests/scenes.py` of 100 mm on an XL 5T with red, yellow, blue, white and black loaded):
+
+- "Make the base disc of this medallion orange.", three times: in 3 of 3 nothing was painted, and the AI asked for an orange filament. No mix went on the disc, but no plain colour either.
+  So criterion 7 was not seen.
+- The small part, one bead of 80 mm2: painted in a mix of red 30% and yellow 70%.
+- Insisting on the mix for the disc: painted, 8 areas of 8776 mm2 together (46.9%), with the warning under the answer and the areas in the *Print* tab.
+- Sliced with PrusaSlicer 3.0.0-beta1: the disc in the mix changes toolhead between layers. "No alternating layers on the large part" was not shown on a disc painted plain, because none was.
+  The disc of that run was left unpainted.
+
+**Open:** whether the AI should ask, as it did, or paint the nearest plain filament and say how it differs. The question was put to the maintainer.
+
+Gaps that the review found and that this spec does not cover:
+
+- The warning under an answer compares totals. A large mixed area that only moves, or changes from one mix to another, gives no warning there; the *Print* tab does show it.
+- The older advice of `match_color` in `session.py`, for a colour that is visibly off, still says "Use the best one", which can be a mix.
+- A variation that the user picks can put a large area in a mix without a warning in the chat.
+- On a mesh whose triangles share no corners, every triangle counts as an area of its own, so a large area of small triangles is not reported.
+
+Measured in the review: the looking for large areas takes 0.03 to 0.11 s on 1.9 million triangles.
+
+Seen with a stand-in for Claude Code in headless Chrome on a Mac, at 1280 and 800 pixels wide: the warning, gone after *Take this back*; the *Print* tab with none, one and two areas, after Undo
+and Redo and after another model was opened; not in the example.
+
+Not tested: a real print, so also how the stripes look in plastic; a wanted colour close to a loaded filament; the AI on another model than the medallion; a gradient on a large area; Safari and
+Firefox; the page on Windows and Linux.
