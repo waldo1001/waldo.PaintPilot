@@ -4,6 +4,7 @@ For users. The newest version is on top; the release page shows the same text.
 
 ## Unreleased
 
+- After Send your message is in the chat at once. The first message about a large model can take a few minutes to prepare, and the page now says so.
 - PaintPilot makes the G-code of a model with colour changes itself, and checks it. The window of PrusaSlicer 3.0 beta 1 deletes them.
 - Choose Quick beside your message for a fast first impression of a whole model. Normal stays as it was.
 - Detailed: PaintPilot goes on until the whole model was looked at up close, and says how much that was. *Finish in detail* does it with a quick draft.
