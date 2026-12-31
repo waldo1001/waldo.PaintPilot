@@ -173,7 +173,7 @@ The real runs of section 8 (Claude Code, Sonnet, a medallion from `tests/scenes.
 - Sliced with PrusaSlicer 3.0.0-beta1: the disc in the mix changes toolhead between layers. "No alternating layers on the large part" was not shown on a disc painted plain, because none was.
   The disc of that run was left unpainted.
 
-**Open:** whether the AI should ask, as it did, or paint the nearest plain filament and say how it differs. The question was put to the maintainer.
+**Decided:** the question was whether the AI should ask, as it did, or paint the nearest plain filament and say how it differs. waldo, in the chat with Claude on 2026-12-31: "yes, keep asking me for another filament". So it stays as it is.
 
 Gaps that the review found and that this spec does not cover:
 

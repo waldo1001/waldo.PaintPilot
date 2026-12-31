@@ -73,7 +73,8 @@ def app(tmp_path):
 
 
 def wait(app, busy=False):
-    for _ in range(200):
+    deadline = time.monotonic() + 60  # a busy machine is slow; a chat that is ready returns at once
+    while time.monotonic() < deadline:
         state = app.get("/api/chat").json()
         if state["busy"] == busy and (not busy or state["messages"][-1]["steps"]):
             return state
@@ -645,6 +646,10 @@ def test_quick_is_told_every_time(app):
     assert said(app, 1).endswith("two") and "--resume" in app.told()[1]["arguments"]
     state = app.get("/api/chat").json()
     assert state["pace"] == "quick" and [m["pace"] for m in state["messages"]] == ["quick"] * 4
+
+
+def test_quick_may_change_filaments_with_his_yes():
+    assert "may you change toolhead colours without his yes;" in chats.QUICK_NOTE
 
 
 def test_back_to_normal_is_told_once(app):

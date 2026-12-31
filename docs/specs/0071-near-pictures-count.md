@@ -175,7 +175,7 @@ Built as in section 5, with one difference. Review: LAND on 21ca4ec, in the firs
 - When all was shown already, going on gives no pictures, although the note says that `inspect` goes on with the rest.
 - What another program looked at between the two jobs counts too.
 - A width of 2.01 to 2.04 mm is told as 2.0, which the tool refuses when it is given back. Harmless.
-- Two test runs on a Mac aborted inside numba, one of them without the slicer tests; run again, both passed. It was looked into separately: likely two test sessions at once, which is not proven. The repair is a separate change to the tests.
+- Two test runs on a Mac aborted inside numba, one of them without the slicer tests; run again, both passed. Cause, shown under load afterwards: numba's workqueue layer may not be entered by two threads at once, and a job thread that one test left behind did so beside the next test; the tests now wait for their job threads.
 
 **Open question for waldo.** When a job that goes on fails at once, for example because the plan is used up, the button is gone and the next job starts at 0%. Recommended: keep the button and what was looked at when nothing was painted.
 

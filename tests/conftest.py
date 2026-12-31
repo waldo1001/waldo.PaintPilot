@@ -1,6 +1,8 @@
 """Small generated meshes. No model files are kept in the repo."""
 
 import json
+import threading
+import time
 import zipfile
 
 import numpy as np
@@ -11,6 +13,7 @@ from paintpilot.session import Session
 
 MMU, XL = "Prusa MK4S MMU3 0.4", "Prusa XL 2T 0.4, 0.4"
 FAKE_COLORS = ["#FF0000", "#FFFF00", "#0000FF", "#FFFFFF", "#000000"]
+JOB_ENDS_WITHIN = 120  # seconds; a busy machine that compiles takes long
 
 
 def cube(size=20.0, cells=1):
@@ -143,6 +146,21 @@ def quiet(request, monkeypatch, tmp_path):
     if "slicer" not in request.keywords:
         monkeypatch.setattr(mixing.slicer, "available", lambda: False)
         monkeypatch.setattr(mixing, "_known", {})
+
+
+@pytest.fixture(autouse=True)
+def jobs_end(quiet):
+    """A job of the chat that is still painting or checking must not run into the next test: there is one lock per
+    session, and numba's workqueue layer aborts Python when two threads are in it. Set up before the fixtures of a
+    test, so it waits after they have stopped their chats; after ``quiet``, so the job still has its test folders."""
+    before = set(threading.enumerate())
+    yield
+    deadline = time.monotonic() + JOB_ENDS_WITHIN
+    for thread in set(threading.enumerate()) - before:
+        if thread.name.startswith("paintpilot-job"):
+            thread.join(max(0, deadline - time.monotonic()))
+            if thread.is_alive():
+                pytest.fail(f"{thread.name} of this test was still working after {JOB_ENDS_WITHIN} s")
 
 
 @pytest.fixture
