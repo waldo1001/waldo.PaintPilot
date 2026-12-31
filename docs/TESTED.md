@@ -38,3 +38,5 @@ Tested with **PrusaSlicer 3.0.0-beta1**. Times are from a Mac with Apple silicon
 - The check after a message does not notice a whole thing that was forgotten.
 - More colour borders mean more printing time. Streaks on the coat of a large figure added 4 hours to 20.
 - The 3.0 file format belongs to a beta. A new version of PrusaSlicer can break PaintPilot.
+- *Looked at N% up close* counts what was in a picture. The AI chooses how near it looks. On the chest: close-ups of 12.2 mm need 90 pictures in 10 calls, of 30 mm 20 in 3, of 35 mm 16 in 2, and of 1000 mm 5 in 1, which then still says 99%. In both real jobs (30 and 35 mm) the pictures were sharp enough.
+- After *Finish in detail* stopped at a limit, a "go on" is sent in the pace of the project, so in Quick. Choose *Detailed* first and ask for the whole model.
