@@ -74,7 +74,7 @@ QUICK_NOTE = (
     "Give things their name. Leave small details in the colour of what they sit on. Finish with finish_unpainted when he asked for the whole model. "
     "Then look around once more and repair only what is plainly wrong from a distance. Do not zoom in, and do not use inspect, the find tools, snap_to_parts, clean_up or smooth_edges, unless he asks for that in this message. "
     "Do not ask about taste: choose, and say in one sentence what you chose. A colour change during the print still needs his yes. When he asks only for a plan or for variations, paint nothing, as always. "
-    "Use the loaded filaments: plain ones for large surfaces, mixes of them only for details, as the instructions say. Only when the model has no paint at all may you change toolhead colours; then say which filament goes in which toolhead."
+    "Use the loaded filaments: plain ones for large surfaces, mixes of them only for details, as the instructions say. Only when the model has no paint at all may you change toolhead colours without his yes; then say which filament goes in which toolhead."
 )
 NORMAL_NOTE = "Pace: normal. The usual rules count again, also those for looking and checking."
 DETAILED_NOTE = (

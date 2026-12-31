@@ -168,7 +168,7 @@ Quick used the checking tools in neither run, so blocking them (section 9) would
 
 **Repaired afterwards** (`fix/pace-other-project`): a message sent while another project loaded gave that project the pace of the previous one. Left: the short moment before the page has noticed the other model.
 
-**Open question for waldo.** Read literally, the note forbids changing filaments on a painted model also when he allows it himself.
+**Decided afterwards.** Read literally, the note forbade changing filaments on a painted model also when he allows it himself. waldo, in the chat with Claude on 2026-12-31: "yes, Quick may change filament colours when I say so". Done afterwards: the note now says "without his yes".
 
 **Not tested.** With the real Claude Code: Quick later in a conversation, the Normal note after it, Quick on a painted model, for a plan or for variations, and on a large or sculpted figure. The underside of the chest was not looked at.
 A real mouse or keyboard on the menus, Safari, Firefox, and the page on Windows or Linux.
