@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from starlette.testclient import TestClient
-from test_color_changes import GCODE, make, two_colours
+from test_color_changes import GCODE, change_at, custom, make, settings, two_colours
 
 from paintpilot import slicer, web
 from paintpilot.session import Session
@@ -253,3 +253,76 @@ def test_reveal_takes_no_path_from_the_page(tmp_path, monkeypatch):
     assert client.post("/api/reveal", json=ask).json() == {}
     client.post("/api/reveal", json={"what": str(tmp_path / "secret")})
     assert shown == [made, session.project.path]
+
+
+OUTSIDE = "PrusaSlicer failed: All objects are outside of the print volume."
+
+
+def too_high(monkeypatch) -> list:
+    """PrusaSlicer refuses the object where the file has it. It would slice a copy that it put on the bed."""
+    runs = []
+
+    def run(arguments, output, timeout):
+        runs.append(arguments)
+        if "--no-ensure-on-bed" in arguments:
+            raise slicer.SlicerError(OUTSIDE)
+        Path(output).write_text(GCODE, encoding="utf-8", newline="\n")
+
+    monkeypatch.setattr(slicer, "run", run)
+    return runs
+
+
+@pytest.mark.parametrize("ask", [{"keep": True}, {}], ids=["make the G-code", "check the print"])
+def test_a_model_is_not_dropped_on_the_bed_under_its_colour_change(tmp_path, monkeypatch, ask):
+    """On the bed the change stays at its height, so every height under it would be another one, and the check passes."""
+    session = saved(tmp_path)
+    before = files(session)
+    runs = too_high(monkeypatch)
+    client = page(session)
+    client.post("/api/print", json=ask)
+    state = done(client)
+    assert (state["result"], state["error"], len(runs)) == (None, OUTSIDE, 1)
+    assert files(session) == before
+
+
+def test_without_changes_the_check_still_slices_on_the_bed(tmp_path, monkeypatch):
+    runs = too_high(monkeypatch)
+    client = page(make(tmp_path))
+    client.post("/api/print", json={})
+    state = done(client)
+    assert state["error"] is None and state["result"] is not None
+    assert ["--no-ensure-on-bed" in arguments for arguments in runs] == [True, False]
+
+
+@pytest.mark.parametrize("change", [
+    [custom(change_at(5), change_at(10))],  # two on one toolhead
+    [custom(change_at(10)), settings("print_settings", raft_layers=2)],
+], ids=["two on a toolhead", "raft"])
+def test_changes_that_are_left_alone_are_not_called_none(tmp_path, monkeypatch, change):
+    session = make(tmp_path, lambda container: [one(container) for one in change])
+    runs = slicing(monkeypatch)
+    answer = page(session).post("/api/print", json={"keep": True})
+    note = session.project.change_note
+    assert note and (answer.status_code, answer.json()) == (400, {"error": note})
+    assert runs == []
+
+
+def test_a_run_that_ends_while_the_page_asks(tmp_path):
+    """The page stops asking when it is told "not busy", so then the result has to be there."""
+
+    class EndsWhenRead(web.PrintCheck):
+        @property
+        def result(self):
+            now = self.__dict__.get("answer")
+            if self.__dict__.get("running"):
+                self.running, self.answer, self.busy = False, {"time": "1h"}, False
+            return now
+
+        @result.setter
+        def result(self, value):
+            self.answer = value
+
+    check = EndsWhenRead(make(tmp_path))
+    check.busy, check.running = True, True
+    state = check.state()
+    assert state["busy"] or state["result"] is not None

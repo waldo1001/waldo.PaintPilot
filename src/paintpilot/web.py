@@ -202,10 +202,11 @@ class PrintCheck:
         self.made: str | None = None  # the last G-code put beside a project
 
     def state(self) -> dict:
+        busy = self.busy  # first: a run that ends now is then still busy, and the page asks again
         result = self.result
         if result and result.get("keep") and self.of[0] != self.session.opened:  # the page shows another model now
             result = {k: v for k, v in result.items() if k not in ("keep", "file")}
-        return {"busy": self.busy, "result": result, "error": self.error, "old": self.of != (self.session.opened, self.session.version)}
+        return {"busy": busy, "result": result, "error": self.error, "old": self.of != (self.session.opened, self.session.version)}
 
     def start(self, keep: bool = False) -> dict:
         example.not_for_printing(self.session)
@@ -218,7 +219,8 @@ class PrintCheck:
                     if self.session.unsaved():
                         raise PaintError("Save first.")
                     if not _wanted(self.session):
-                        raise PaintError("This project has no colour changes. Slice it in PrusaSlicer.")
+                        # A file whose changes PaintPilot leaves alone has some: the note says so.
+                        raise PaintError(self.session.project.change_note or "This project has no colour changes. Slice it in PrusaSlicer.")
             self.busy, self.error, self.result = True, None, None
         threading.Thread(target=self._run, args=(keep,), daemon=True).start()
         return self.state()
@@ -234,7 +236,9 @@ class PrintCheck:
                     saved = project3.same_content(copy, path)  # else the check is not of his file
                     wanted = _wanted(self.session)
                 gcode = os.path.join(folder, "kept.gcode") if keep else None
-                report = slicer.print_report(copy, gcode) if keep else slicer.print_report(copy)
+                # With changes to check, the object must stay where it is: on the bed their heights would be other places.
+                options = {"keep": gcode} if keep else {"as_placed": True} if wanted else {}
+                report = slicer.print_report(copy, **options)
                 right = _right(wanted, report.get("changes_of_colour", []))
                 if keep:
                     saved = project3.same_content(copy, path)  # he may have saved something else meanwhile
