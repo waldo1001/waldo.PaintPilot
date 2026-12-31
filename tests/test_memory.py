@@ -153,7 +153,7 @@ def test_the_pace_belongs_to_the_project(path, tmp_path):
     assert opened(path)[1].state()["pace"] == "quick"  # after a restart
 
 
-@pytest.mark.parametrize("pace", [None, "slow"])
+@pytest.mark.parametrize("pace", [None, "slow", ["quick"], {"a": 1}])
 def test_a_memory_without_a_pace(path, pace):
     session, chat, _ = opened(path)
     chat.messages = [{"id": 1, "who": "you", "text": "hi", "before": session.moment(), "back": False},
@@ -166,9 +166,10 @@ def test_a_memory_without_a_pace(path, pace):
     assert head["chat"].pop("pace") == "quick"
     if pace:
         head["chat"]["pace"] = pace
+        head["chat"]["model"] = ["opus"]  # neither is a word: both must not stop the opening
     parts["project.json"] = json.dumps(head).encode()
     with zipfile.ZipFile(kept, "w") as z:
         for name, data in parts.items():
             z.writestr(name, data)
     _, talk, told = opened(path)
-    assert told["remembered"] and talk.state()["pace"] == "normal" and [m["text"] for m in talk.messages] == ["hi", "Done"]
+    assert told["remembered"] and talk.state()["pace"] == "normal" and talk.model == "sonnet" and [m["text"] for m in talk.messages] == ["hi", "Done"]

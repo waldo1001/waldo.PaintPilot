@@ -643,16 +643,37 @@ def test_back_to_normal_is_told_once(app):
     assert "Pace:" not in said(app, 2)
 
 
+def test_a_chosen_pace_is_news(app):
+    """The memory is written, and pages draw again, only when the version rises."""
+    app.talk.set_pace("quick")
+    version = app.talk.version
+    app.talk.set_pace("normal")
+    assert app.talk.version > version
+
+
+def test_the_pace_note_comes_first(app):
+    send(app, "one", pace="quick"), wait(app)
+    for text, pace, note in (("two", "quick", chats.QUICK_NOTE), ("three", "normal", chats.NORMAL_NOTE)):
+        app.session.fill_all(4 if pace == "quick" else 3)
+        send(app, text, pace=pace), wait(app)
+        told = said(app)
+        assert told.startswith(f"[{note}]\n") and "painted by hand" in told and "looking at view" in told
+
+
 def test_the_pace_during_work(app):
     send(app, "wait please"), wait(app, busy=True)
     assert app.post("/api/chat", json={"do": "pace", "pace": "quick"}).json() == {"pace": "quick"}
     state = app.get("/api/chat").json()
     assert state["busy"] and state["pace"] == "quick" and state["messages"][-1]["pace"] == "normal"
+    app.post("/api/chat", json={"do": "stop"})
+    state = wait(app)
+    assert state["pace"] == "quick" and state["messages"][-1]["pace"] == "normal"  # also when it is over
 
 
 def test_an_unknown_pace(app):
     app.post("/api/chat", json={"do": "pace", "pace": "quick"})
-    for answer in (send(app, "one", pace="slow", model="opus"), app.post("/api/chat", json={"do": "pace", "pace": "slow"})):
-        assert answer.status_code == 400 and answer.json()["error"] == "pace is quick, normal"
+    for unknown in ("slow", "", ["quick"], [], {"a": 1}):
+        for answer in (send(app, "one", pace=unknown, model="opus"), app.post("/api/chat", json={"do": "pace", "pace": unknown})):
+            assert answer.status_code == 400 and answer.json()["error"] == "pace is quick, normal", unknown
     state = app.get("/api/chat").json()
     assert state["messages"] == [] and state["pace"] == "quick" and state["model"] == "sonnet"

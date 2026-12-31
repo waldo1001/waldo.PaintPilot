@@ -13,7 +13,7 @@ const TOOLS = {
 let tool = 'smart_fill', color = 1, version = null, meshKey = null, palette = [], follow = false, busy = false;
 let old = null, comparing = false, cut = 0.5, talked = [], wanted = 'last';  // before / after
 let choices = [], shownChoices = '', review = null, pictures = [], names = [];
-let page = 'hand', spots = [], chatVersion = null, pace = 'normal', canChat = false, stats = [];
+let page = 'hand', spots = [], chatVersion = null, toldModel = '', pace = 'normal', canChat = false, stats = [];
 // The example: its three sentences while it is open, whether Claude Code can take them, and a click that is on its way.
 let changes = [];  // colour changes during the print: toolhead, z, from, to, trouble
 let changeNotes = [];  // what was found about those of the file on opening
@@ -752,7 +752,8 @@ async function refreshChat() {
   }
   if (low) list.scrollTop = list.scrollHeight;
   if (!$('model').options.length) $('model').append(...Object.entries(state.models).map(([value, name]) => element('option', { value }, name)));
-  if (document.activeElement !== $('model')) $('model').value = state.model;
+  // Only when the chat says another one: drawing it again keeps what he picked and did not send yet.
+  if (state.model !== toldModel) $('model').value = toldModel = state.model;
   if (!$('pace').options.length) $('pace').append(...Object.entries(state.paces).map(([value, name]) => element('option', { value }, name)));
   $('pace').value = pace = state.pace;
   $('stop').hidden = !state.busy; $('send').disabled = state.busy; $('send').style.opacity = state.busy ? 0.5 : 1;

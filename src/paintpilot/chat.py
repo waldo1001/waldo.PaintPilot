@@ -244,8 +244,8 @@ class Chat:
         with self.lock:
             self._follow_project()
             self.messages, self.conversation = kept["messages"], kept["conversation"]
-            self.model = kept["model"] if kept["model"] in MODELS else "sonnet"
-            self.pace = kept.get("pace") if kept.get("pace") in PACES else "normal"
+            self.model = kept["model"] if kept["model"] in list(MODELS) else "sonnet"
+            self.pace = kept.get("pace") if kept.get("pace") in list(PACES) else "normal"
             self.notes, (self.seen_operation, self.seen_place) = list(kept["notes"]), kept["seen"]
             for message in self.messages:
                 if message.get("state") == "working":
@@ -265,7 +265,7 @@ class Chat:
 
     @staticmethod
     def _known_pace(pace: str) -> None:
-        if pace not in PACES:
+        if pace not in list(PACES):  # a list or an object is as unknown as a wrong word
             raise PaintError(f"pace is {', '.join(PACES)}")
 
     def set_pace(self, pace: str) -> dict:
@@ -291,7 +291,7 @@ class Chat:
             self.session._need_project()
             if model and model not in MODELS:
                 raise PaintError(f"model is {', '.join(MODELS)}")
-            if pace:
+            if pace is not None:
                 self._known_pace(pace)
             self.model, self.pace = model or self.model, pace or self.pace
             with self.session.lock:
