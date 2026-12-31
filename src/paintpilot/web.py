@@ -2,16 +2,14 @@
 
 from __future__ import annotations
 
-import contextlib
+import itertools
 import json
 import os
-import shutil
 import socket
 import subprocess
 import sys
 import tempfile
 import threading
-import uuid
 from pathlib import Path
 
 import uvicorn
@@ -147,44 +145,11 @@ def _right(wanted: list[dict] | None, found: list[dict]) -> bool | None:
         for w in wanted)
 
 
-def _give_name(temporary: str, name: str) -> None:
-    """Give the file its name, and never that of a file that is there: then FileExistsError."""
-    try:
-        os.link(temporary, name)
-        return
-    except FileExistsError:
-        raise
-    except OSError:
-        pass  # no hard links here, as on exFAT and some shared folders
-    if sys.platform == "win32":
-        os.rename(temporary, name)  # on Windows this never replaces
-        return
-    open(name, "xb").close()  # takes the name, or says it is taken
-    try:
-        os.replace(temporary, name)  # over our own empty file
-    except OSError:
-        os.unlink(name)
-        raise
-
-
 def _beside(gcode: str, project: str) -> str:
     """Put the G-code beside the project, as <name>.gcode or with a number. Gives the path."""
     stem = os.path.splitext(project)[0]
-    temporary = os.path.join(os.path.dirname(project), f".paintpilot-{uuid.uuid4().hex}.part")
-    try:
-        with open(gcode, "rb") as source, open(temporary, "xb") as target:  # so a broken off run leaves no half G-code
-            shutil.copyfileobj(source, target, 1 << 20)
-        number = 1
-        while True:
-            name = f"{stem}.gcode" if number == 1 else f"{stem} {number}.gcode"
-            try:
-                _give_name(temporary, name)
-                return name
-            except FileExistsError:
-                number += 1
-    finally:
-        with contextlib.suppress(OSError):
-            os.unlink(temporary)
+    names = (f"{stem}.gcode" if number == 1 else f"{stem} {number}.gcode" for number in itertools.count(1))
+    return slicer.put_new(gcode, os.path.dirname(project), names)
 
 
 def _wanted(session: Session) -> list[dict] | None:

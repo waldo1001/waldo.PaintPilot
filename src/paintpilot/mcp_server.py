@@ -13,7 +13,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from PIL import Image as Picture
 from pydantic import BaseModel, Field
 
-from . import __version__, example, library, printers, slicer
+from . import __version__, example, library, printers, project3, slicer
 from .session import PaintError, Session
 
 PRINT_WITH = "Tell the user to use Make the G-code in the Print tab. The PrusaSlicer window deletes the colour changes."
@@ -592,9 +592,10 @@ def build(session: Session) -> MCPServer:
     @tool
     def slice_check(gcode_path: str | None = None) -> str:
         """Slice the saved project with PrusaSlicer 3.0 in the background and report the toolheads the G-code uses.
-        Takes from seconds to several minutes. Save first."""
+        Takes from seconds to several minutes. Save first. gcode_path, where the G-code is also written, must be a new file."""
         info = session.info()
         example.not_for_printing(session)
-        return json.dumps(slicer.slice_check(info["path"], gcode_path))
+        saved = project3.read(info["path"])  # what is sliced; change_note tells of changes that PaintPilot leaves alone
+        return json.dumps(slicer.slice_check(info["path"], gcode_path, as_placed=bool(saved.later or saved.change_note)))
 
     return server

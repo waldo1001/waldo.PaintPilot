@@ -4,6 +4,7 @@ For users. The newest version is on top; the release page shows the same text.
 
 ## Unreleased
 
+- When the AI checks the print, it never writes over a file, and it no longer moves a model with colour changes down to the bed, where the colours would change at the wrong places.
 - After Send your message is in the chat at once. The first message about a large model can take a few minutes to prepare, and the page now says so.
 - PaintPilot makes the G-code of a model with colour changes itself, and checks it. The window of PrusaSlicer 3.0 beta 1 deletes them.
 - Choose Quick beside your message for a fast first impression of a whole model. Normal stays as it was.
