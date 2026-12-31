@@ -6,6 +6,7 @@ or a PrusaSlicer window that is open.
 
 from __future__ import annotations
 
+import contextlib
 import glob
 import os
 import plistlib
@@ -15,6 +16,8 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
+from collections.abc import Iterable
 from pathlib import Path
 
 APPLICATIONS = "/Applications"
@@ -186,6 +189,45 @@ def run(arguments: list[str], output: str, timeout: float) -> str:
         lines = [l for l in log.splitlines() if "[info]" not in l and "bed" not in l.lower() and "dconf" not in l]
         raise SlicerError("PrusaSlicer failed: " + " | ".join(lines[-6:]))
     return log
+
+
+def _give_name(temporary: str, name: str) -> None:
+    """Give the file its name, and never that of a file that is there: then FileExistsError."""
+    try:
+        os.link(temporary, name)
+        return
+    except FileExistsError:
+        raise
+    except OSError:
+        pass  # no hard links here, as on exFAT and some shared folders
+    if sys.platform == "win32":
+        os.rename(temporary, name)  # on Windows this never replaces
+        return
+    open(name, "xb").close()  # takes the name, or says it is taken
+    try:
+        os.replace(temporary, name)  # over our own empty file
+    except OSError:
+        os.unlink(name)
+        raise
+
+
+def put_new(source: str, folder: str, names: Iterable[str]) -> str:
+    """Copy a file to the first of ``names``, all in ``folder``, that nothing has. Gives that name, or FileExistsError
+    when all are taken. Nothing is ever replaced."""
+    temporary = os.path.join(folder, f".paintpilot-{uuid.uuid4().hex}.part")
+    try:
+        with open(source, "rb") as whole, open(temporary, "xb") as part:  # so a broken off run leaves no half file
+            shutil.copyfileobj(whole, part, 1 << 20)
+        for name in names:
+            try:
+                _give_name(temporary, name)
+                return name
+            except FileExistsError:
+                pass
+        raise FileExistsError
+    finally:
+        with contextlib.suppress(OSError):
+            os.unlink(temporary)
 
 
 def _window() -> tuple[int, float] | None:
@@ -419,11 +461,16 @@ def print_report(project: str, keep: str | None = None, as_placed: bool = False)
                 "changes": sum(changes.values()), "cost": round(sum(cost), 2) if cost else None, "changes_of_colour": swaps.found}
 
 
-def slice_check(project: str, gcode: str | None = None) -> dict:
-    """Slice and report which toolheads the G-code really uses, by changes and filament."""
+def slice_check(project: str, gcode: str | None = None, as_placed: bool = False) -> dict:
+    """Slice and report which toolheads the G-code really uses, by changes and filament.
+    With ``gcode`` the G-code is also written there, as a new file. Such a G-code, and one with ``as_placed``, has the
+    object where the file has it."""
+    taken = f"{gcode} exists already. Give another name: slice_check never writes over a file."
+    if gcode and os.path.lexists(gcode):
+        raise SlicerError(taken)
     with tempfile.TemporaryDirectory() as folder:
-        target = gcode or os.path.join(folder, "check.gcode")
-        _slice(project, target)
+        target = os.path.join(folder, "check.gcode")
+        _slice(project, target, as_placed or bool(gcode))
         changes: dict[int, int] = {}
         summary = {}
         swaps = _ColourChanges()
@@ -437,4 +484,9 @@ def slice_check(project: str, gcode: str | None = None) -> dict:
                 elif line.startswith("; filament used [g]") or line.startswith("; estimated printing time (normal"):
                     key, _, value = line[2:].partition("=")
                     summary[key.strip()] = value.strip()
+        if gcode:
+            try:
+                put_new(target, os.path.dirname(gcode), [gcode])
+            except FileExistsError:  # it came during the slicing
+                raise SlicerError(taken) from None
         return {"tool_changes": dict(sorted(changes.items())), **summary, "changes_of_colour": swaps.found, "gcode": gcode}

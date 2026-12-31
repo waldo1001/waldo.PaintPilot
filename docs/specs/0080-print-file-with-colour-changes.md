@@ -136,7 +136,7 @@ Built as in section 5: *Make the G-code* puts a checked text G-code beside the p
 **Open.**
 
 - A project whose changes PaintPilot leaves alone gets no warning, and the window deletes those too. A question for the maintainer.
-- The `slice_check` tool of the AI still slices on the bed when the command line refuses the object, also with colour changes, and can write that G-code to a path.
+- Repaired afterwards: the `slice_check` tool of the AI. With `gcode_path`, or when the file has colour changes, also ones left alone, it no longer puts the object on the bed. `gcode_path` must be a new file: it slices into a temporary folder and names the result as *Make the G-code* does, without replacing.
 - "This G-code is older than your paint" also shows after *Save* without any change.
 - *Check the print* after *Make the G-code* takes the "Checked and ready" line and its button away. The file stays.
 - When PaintPilot is stopped while it copies, a hidden `.paintpilot-*.part` can stay beside the project. It is never a half `.gcode`.

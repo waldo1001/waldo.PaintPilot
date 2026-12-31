@@ -143,7 +143,7 @@ def test_a_broken_off_write_leaves_nothing(tmp_path, monkeypatch):
         target.write(source.read(5))
         raise OSError(errno.ENOSPC, "No space left on device")
 
-    monkeypatch.setattr(web.shutil, "copyfileobj", full)
+    monkeypatch.setattr(slicer.shutil, "copyfileobj", full)
     state = press(page(session))
     assert state["result"] is None and "No space left" in state["error"]
     assert files(session) == before

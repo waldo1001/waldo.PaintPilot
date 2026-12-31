@@ -6,11 +6,12 @@ Skipped when the slicer is absent. Deselect with ``-m "not slicer"``.
 import re
 import zipfile
 
+import anyio
 import numpy as np
 import pytest
 from conftest import cube
 
-from paintpilot import project3, slicer
+from paintpilot import mcp_server, project3, slicer
 from paintpilot.session import Session
 
 pytestmark = [pytest.mark.slicer, pytest.mark.skipif(not slicer.available(), reason="PrusaSlicer 3.0 is not installed")]
@@ -143,3 +144,29 @@ def test_the_change_is_right_where_the_file_has_the_object(tmp_path, dz):
     # The M600 alone does not show where the object is: a dropped one gets it at the same height, five millimetres off.
     top = max(float(line[3:]) for line in gcode.read_text(encoding="utf-8").splitlines() if line.startswith(";Z:"))
     assert top == pytest.approx(dz + 20, abs=0.2)
+
+
+def test_slice_check_does_not_drop_a_model_under_its_colour_change(tmp_path):
+    """Too high for the printer where the file has it. On the bed the change would come at another place of the model."""
+    session = Session()
+    session.create(write_stl(tmp_path / "cube.stl", *cube(250, cells=50)), str(tmp_path / "base.3mf"), printer=slicer.XL5)
+    moved = str(tmp_path / "moved.3mf")
+    with zipfile.ZipFile(session.project.path) as z, zipfile.ZipFile(moved, "w") as out:
+        for name in z.namelist():
+            data = z.read(name)
+            if name == project3.MODEL:
+                data = re.sub(rb'(<item [^>]*transform="(?:[^ "]+ ){11})([^ "]+)"',
+                              lambda found: found[1] + str(float(found[2]) + 120).encode() + b'"', data)
+            out.writestr(name, data)
+    session.open(moved)
+    number = session.add_color_change(4, "#1B1B1D", "later")["id"]
+    session.fill_all(1)
+    session.height_band(-9, 150, 4)
+    session.height_band(170, 400, number)
+    session.save()
+    gcode = tmp_path / "check.gcode"
+    server = mcp_server.build(session)
+    for arguments in ({}, {"gcode_path": str(gcode)}):
+        with pytest.raises(Exception, match="outside of the print volume"):
+            anyio.run(server.call_tool, "slice_check", arguments)
+    assert not gcode.exists()
