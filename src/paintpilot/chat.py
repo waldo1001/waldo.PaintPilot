@@ -61,6 +61,17 @@ sees your paint appear. Everything below about the tools applies; these rules co
 PLAYED = "The user played a recorded answer. You did not paint that yourself. Look at the model before you go on."
 BUSY = "Still working on your last message. Wait, or stop it."
 MODELS = {"sonnet": "Sonnet", "opus": "Opus", "haiku": "Haiku"}
+PACES = {"quick": "Quick", "normal": "Normal"}
+# The pace goes with a message, not in the rules: Claude Code keeps the system prompt of the first message of a conversation.
+QUICK_NOTE = (
+    "Pace: quick. He wants a first impression, fast. For this message, this replaces the rule to look from two sides and step 6 of the instructions. "
+    "Look around once. Paint from large to small with whole parts: show_parts and fill_parts, coarse, and medium only where a coarse part holds things that need different colours. "
+    "Give things their name. Leave small details in the colour of what they sit on. Finish with finish_unpainted when he asked for the whole model. "
+    "Then look around once more and repair only what is plainly wrong from a distance. Do not zoom in, and do not use inspect, the find tools, snap_to_parts, clean_up or smooth_edges, unless he asks for that in this message. "
+    "Do not ask about taste: choose, and say in one sentence what you chose. A colour change during the print still needs his yes. When he asks only for a plan or for variations, paint nothing, as always. "
+    "Use the loaded filaments: plain ones for large surfaces, mixes of them only for details, as the instructions say. Only when the model has no paint at all may you change toolhead colours; then say which filament goes in which toolhead."
+)
+NORMAL_NOTE = "Pace: normal. The usual rules count again, also those for looking and checking."
 # The project belongs to the viewer: the agent must not swap it under the user.
 NOT_ALLOWED = ("open_project", "study_picture", "create_project", "list_printers", "import_v2_paint", "slice_check")
 STEPS = {
@@ -185,6 +196,7 @@ class Chat:
         self.conversation: str | None = None
         self.running: subprocess.Popen | None = None
         self.busy = False
+        self.pace = "normal"  # belongs to the project, other than the model
         self.notes: list[str] = []
         self.seen_operation, self.seen_place = 0, None
         self.project = getattr(self.session, "opened", 0)
@@ -199,7 +211,7 @@ class Chat:
         with self.lock:
             self._follow_project()
             hidden = ("before",)
-            return {"version": self.version, "busy": self.busy, "model": self.model, "models": MODELS,
+            return {"version": self.version, "busy": self.busy, "model": self.model, "models": MODELS, "pace": self.pace, "paces": PACES,
                     "messages": [{k: v for k, v in m.items() if k not in hidden} | ({"can_go_back": bool(m["before"])} if m["who"] == "you" else {}) for m in self.messages]}
 
     def _seen(self) -> None:
@@ -224,7 +236,7 @@ class Chat:
     def export(self) -> dict:
         with self.lock:
             self._follow_project()
-            return {"messages": [dict(m) for m in self.messages], "conversation": self.conversation, "model": self.model,
+            return {"messages": [dict(m) for m in self.messages], "conversation": self.conversation, "model": self.model, "pace": self.pace,
                     "notes": list(self.notes), "seen": [self.seen_operation, self.seen_place]}
 
     def restore(self, kept: dict, steps: bool) -> None:
@@ -232,7 +244,8 @@ class Chat:
         with self.lock:
             self._follow_project()
             self.messages, self.conversation = kept["messages"], kept["conversation"]
-            self.model = kept["model"] if kept["model"] in MODELS else "sonnet"
+            self.model = kept["model"] if kept["model"] in list(MODELS) else "sonnet"
+            self.pace = kept.get("pace") if kept.get("pace") in list(PACES) else "normal"
             self.notes, (self.seen_operation, self.seen_place) = list(kept["notes"]), kept["seen"]
             for message in self.messages:
                 if message.get("state") == "working":
@@ -250,7 +263,22 @@ class Chat:
 
     # ------------------------------------------------------------ sending
 
-    def send(self, text: str, spots: list[dict], camera, model: str | None = None, pictures: list[str] = (), look: str | None = None) -> dict:
+    @staticmethod
+    def _known_pace(pace: str) -> None:
+        if pace not in list(PACES):  # a list or an object is as unknown as a wrong word
+            raise PaintError(f"pace is {', '.join(PACES)}")
+
+    def set_pace(self, pace: str) -> dict:
+        """Also while a message is being worked on: it counts from the next one."""
+        with self.lock:
+            self._follow_project()
+            self._known_pace(pace)
+            self.pace = pace
+            self._changed()
+            return {"pace": pace}
+
+    def send(self, text: str, spots: list[dict], camera, model: str | None = None, pictures: list[str] = (), look: str | None = None,
+             pace: str | None = None) -> dict:
         text = text.strip()
         with self.lock:
             self._follow_project()
@@ -261,10 +289,11 @@ class Chat:
             text = text or (f"Paint this model in the look {look}." if look else "Paint it like this picture." if pictures else "Fix this.")
             given = [_picture(p) for p in pictures[:4]]
             self.session._need_project()
-            if model:
-                if model not in MODELS:
-                    raise PaintError(f"model is {', '.join(MODELS)}")
-                self.model = model
+            if model and model not in MODELS:
+                raise PaintError(f"model is {', '.join(MODELS)}")
+            if pace is not None:
+                self._known_pace(pace)
+            self.model, self.pace = model or self.model, pace or self.pace
             with self.session.lock:
                 before = {**self.session.moment(), "operation": self.session.operations}
                 extra = ""
@@ -272,15 +301,15 @@ class Chat:
                     extra, shown = library.use_look(self.session, look)
                     given = [_picture(p) for p in shown] + given
                 try:
-                    content = self._content(text, spots, camera, given, extra)
+                    content = self._content(text, spots, camera, given, extra, self.pace)
                     process = self.agent.start(content, self.tools_at, self.model, self.conversation)
                 except Exception:
                     self.session.restore(**before)
                     raise
             number = len(self.messages) + 1
             self.messages.append({"id": number, "who": "you", "text": text, "spots": spots, "before": before, "back": False,
-                                  "pictures": [_small(p) for p in given]})
-            answer = {"id": number + 1, "who": "paintpilot", "text": "", "steps": 0, "step": "Thinking", "state": "working", "started": time.time()}
+                                  "pictures": [_small(p) for p in given], "pace": self.pace})
+            answer = {"id": number + 1, "who": "paintpilot", "text": "", "steps": 0, "step": "Thinking", "state": "working", "started": time.time(), "pace": self.pace}
             self.messages.append(answer)
             self.running, self.busy = process, True
             self.notes = []
@@ -314,7 +343,7 @@ class Chat:
             self._changed()
             return {"played": number}
 
-    def _content(self, text: str, spots: list[dict], camera, given: list[bytes] = (), extra: str = "") -> list[dict]:
+    def _content(self, text: str, spots: list[dict], camera, given: list[bytes] = (), extra: str = "", pace: str = "normal") -> list[dict]:
         session = self.session
         by_hand = [o for o in session.done if o.number > self.seen_operation]
         notes = list(self.notes)
@@ -323,6 +352,10 @@ class Chat:
             notes.append(f"The user painted by hand since {what}: {len(by_hand)} strokes or fills. Leave them, unless he asks.")
         elif self.conversation and not notes and session._place() != self.seen_place:
             notes.append("The user undid some of your last steps by hand.")
+        if pace == "quick":
+            notes.insert(0, QUICK_NOTE)
+        elif next((m["pace"] for m in reversed(self.messages) if m["who"] == "you" and "pace" in m), pace) != pace:
+            notes.insert(0, NORMAL_NOTE)
         lines = [f"[{n}]" for n in notes]
         content: list[dict] = [_block(p) for p in given]
         if extra:

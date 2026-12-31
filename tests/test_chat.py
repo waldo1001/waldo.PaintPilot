@@ -613,3 +613,67 @@ def test_the_warning_about_mixes_is_in_the_answer(app, monkeypatch):
     monkeypatch.setattr(app.session, "check", lambda **_: {"repaired": 0, "doubts": [], "mixed": None})
     send(app, "paint again")
     assert "mixed" not in wait(app)["messages"][-1]
+
+
+def said(app, run=-1):
+    """The text that came with a message, the notes in front of it included."""
+    return app.told()[run]["content"][-1]["text"]
+
+
+def test_normal_adds_nothing(app):
+    app.post("/api/chat", json={"do": "send", "text": "make it red"})
+    state = wait(app)
+    assert said(app) == "make it red"
+    assert state["pace"] == "normal" and state["paces"] == {"quick": "Quick", "normal": "Normal"}
+    assert [m["pace"] for m in state["messages"]] == ["normal", "normal"]
+
+
+def test_quick_is_told_every_time(app):
+    send(app, "one", pace="quick"), wait(app), send(app, "two", pace="quick"), wait(app)
+    assert said(app, 0).startswith("[" + chats.QUICK_NOTE + "]\n") and said(app, 1).startswith("[" + chats.QUICK_NOTE + "]\n")
+    assert said(app, 1).endswith("two") and "--resume" in app.told()[1]["arguments"]
+    state = app.get("/api/chat").json()
+    assert state["pace"] == "quick" and [m["pace"] for m in state["messages"]] == ["quick"] * 4
+
+
+def test_back_to_normal_is_told_once(app):
+    for text, pace in (("one", "quick"), ("two", "normal"), ("three", "normal")):
+        send(app, text, pace=pace), wait(app)
+    assert said(app, 1).startswith("[" + chats.NORMAL_NOTE + "]\n") and said(app, 1).endswith("two")
+    assert "Pace:" not in said(app, 2)
+
+
+def test_a_chosen_pace_is_news(app):
+    """The memory is written, and pages draw again, only when the version rises."""
+    app.talk.set_pace("quick")
+    version = app.talk.version
+    app.talk.set_pace("normal")
+    assert app.talk.version > version
+
+
+def test_the_pace_note_comes_first(app):
+    send(app, "one", pace="quick"), wait(app)
+    for text, pace, note in (("two", "quick", chats.QUICK_NOTE), ("three", "normal", chats.NORMAL_NOTE)):
+        app.session.fill_all(4 if pace == "quick" else 3)
+        send(app, text, pace=pace), wait(app)
+        told = said(app)
+        assert told.startswith(f"[{note}]\n") and "painted by hand" in told and "looking at view" in told
+
+
+def test_the_pace_during_work(app):
+    send(app, "wait please"), wait(app, busy=True)
+    assert app.post("/api/chat", json={"do": "pace", "pace": "quick"}).json() == {"pace": "quick"}
+    state = app.get("/api/chat").json()
+    assert state["busy"] and state["pace"] == "quick" and state["messages"][-1]["pace"] == "normal"
+    app.post("/api/chat", json={"do": "stop"})
+    state = wait(app)
+    assert state["pace"] == "quick" and state["messages"][-1]["pace"] == "normal"  # also when it is over
+
+
+def test_an_unknown_pace(app):
+    app.post("/api/chat", json={"do": "pace", "pace": "quick"})
+    for unknown in ("slow", "", ["quick"], [], {"a": 1}):
+        for answer in (send(app, "one", pace=unknown, model="opus"), app.post("/api/chat", json={"do": "pace", "pace": unknown})):
+            assert answer.status_code == 400 and answer.json()["error"] == "pace is quick, normal", unknown
+    state = app.get("/api/chat").json()
+    assert state["messages"] == [] and state["pace"] == "quick" and state["model"] == "sonnet"

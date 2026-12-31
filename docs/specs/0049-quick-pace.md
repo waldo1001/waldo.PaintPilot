@@ -1,7 +1,7 @@
 ---
 issue: 49
 title: Choose how much care a message gets, with Quick for a first impression
-status: approved
+status: built
 approved: 2026-12-30, by waldo in the chat with Claude, who asked "Do you approve specs 0049 and 0050 as written": "approve both specs, and yes, use my account"
 depends: []
 ---
@@ -147,3 +147,28 @@ Proposed by Claude, approved with the spec:
 - Try Quick on a real figure: is it good enough to judge the colours?
 
 ## 11. Built
+
+Built as in section 5. Review: FIX, FIX, LAND on 258b1e5.
+
+**Different from this spec.**
+
+- `QUICK_NOTE`, two places, because of decisions made after this spec. "Use the loaded filaments and mixes of them." is now "Use the loaded filaments: plain ones for large surfaces, mixes of them only for details, as the instructions say." (D19).
+  "A colour change during the print still needs his yes." was added after the sentence about taste (D20).
+- CSS in `index.html`: less padding, so that model, pace, Picture, Stop and Send stay on one line.
+- The page sets the model menu only when the chat reports another model than the last time, so a pick that was not sent yet survives redraws. It is lost on a reload, or when another tab or project reports another model.
+  It can also go along to another project, and then goes before the model remembered there.
+- An unknown pace of any type is refused, also the empty one. The page leaves the pace out while its menu is not filled.
+- A memory with a damaged model opens too, with Sonnet.
+- Two tests more than section 7: a chosen pace raises the version, and the pace note comes before other notes.
+- In the retry of a lost conversation the earlier talk comes before the pace note.
+- What the page does was checked in headless Chrome with throwaway scripts. There is no automatic test of it.
+
+**Measured** (the made-up chest, `docs/TESTED.md`): Quick 20 and 18 s, Normal 31 and 26 s. Quick takes two thirds of the time, not at most half: **that goal was missed**. All four left 0% unpainted: that goal was met.
+Quick used the checking tools in neither run, so blocking them (section 9) would hardly help. A small chest does not show how much time Quick saves on a large figure, or how rough it is there.
+
+**Known fault.** A message sent while another project loads gives that project the pace of the previous one, against criterion 4. A separate `fix:` follows.
+
+**Open question for waldo.** Read literally, the note forbids changing filaments on a painted model also when he allows it himself.
+
+**Not tested.** With the real Claude Code: Quick later in a conversation, the Normal note after it, Quick on a painted model, for a plan or for variations, and on a large or sculpted figure. The underside of the chest was not looked at.
+A real mouse or keyboard on the menus, Safari, Firefox, and the page on Windows or Linux.
