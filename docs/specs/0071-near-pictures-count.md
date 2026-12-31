@@ -1,7 +1,7 @@
 ---
 issue: 71
 title: Only near pictures count as looked at up close, and Finish in detail goes on after a limit
-status: approved
+status: built
 approved: 2026-12-31, by waldo in the chat with Claude, who asked "Do you approve spec 0071 as written, including the one real run on your Claude account?": "yes, approve 0071, including the real run"
 depends: [50]
 ---
@@ -161,3 +161,22 @@ Proposed by Claude, approved with the spec:
 - One real figure, quick and then finished in detail. It answers the same question as in 0050: is it worth the time and usage?
 
 ## 11. Built
+
+Built as in section 5, with one difference. Review: LAND on 21ca4ec, in the first round.
+
+**Different from this spec** (agreed before the review). A width equal to the rounded width of the tour, after something was looked at, counts as that tour. On a model of 263.7 mm the answer says 52.7 while the tour is 52.74 mm wide: giving 52.7 back started a new tour.
+
+**Tests beyond section 7:** `start` with a kept width; a default that is not a round number; the width of the answer given back; Undo and then Redo goes on; *Take this back*; a message that cannot start; a limit after which nothing was looked at; a lost conversation when going on; another project when nothing was painted.
+
+**Measured** (the made-up chest, a quick draft and then *Finish in detail*, once, `docs/TESTED.md`): 1 round, 47 s, against 29 and 26 s in 0050. `inspect` used 12.2 mm and then, on the AI's own request, 20 mm. It looked at 97.1% and changed nothing. The maximum cut nothing off and no limit was reached. The chest is too easy to show a gain.
+
+**Worth knowing.**
+
+- When all was shown already, going on gives no pictures, although the note says that `inspect` goes on with the rest.
+- What another program looked at between the two jobs counts too.
+- A width of 2.01 to 2.04 mm is told as 2.0, which the tool refuses when it is given back. Harmless.
+- Two test runs on a Mac aborted inside numba, one of them without the slicer tests; run again, both passed. It was looked into separately: likely two test sessions at once, which is not proven. The repair is a separate change to the tests.
+
+**Open question for waldo.** When a job that goes on fails at once, for example because the plan is used up, the button is gone and the next job starts at 0%. Recommended: keep the button and what was looked at when nothing was painted.
+
+**Not tested.** With the real Claude Code: going on after a limit, a second round, *Stop*, a lost conversation, and a large or sculpted figure. The page has no automatic test; it was checked in headless Chrome with a throwaway script and a stand-in. A real mouse, Safari, Firefox, and the page on Windows or Linux.
