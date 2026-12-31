@@ -30,6 +30,9 @@ do = text
 for kind, wanted in ((".all", True), (".rounds", text.startswith("[Round ") or "\\n[Round " in text)):
     if wanted and os.path.exists({log!r} + kind):
         do += open({log!r} + kind, encoding="utf-8").read()
+number = re.search(r"^\\[Round (\\d)", text, re.M)
+if number and os.path.exists({log!r} + ".round" + number[1]):
+    do += open({log!r} + ".round" + number[1], encoding="utf-8").read()
 def say(x): sys.stdout.buffer.write((json.dumps(x, ensure_ascii=False) + "\\n").encode()), sys.stdout.flush()
 if "lost" in do and "--resume" in sys.argv: sys.exit("No conversation found with session ID")
 say({{"type": "system", "session_id": "abc"}})
@@ -38,7 +41,8 @@ for tool in re.findall(r"call_(\w+)", do): say({{"type": "assistant", "message":
 if "wait" in do: time.sleep(60)
 if "echo" in text: say({{"type": "result", "result": text[-6:], "session_id": "abc", "is_error": False}}), sys.exit()
 if "break" in do: sys.exit("not signed in")
-say({{"type": "result", "result": "Done, #FF0000.", "session_id": "abc", "is_error": False}})
+answer = "" if "say_nothing" in do else "  \\n " if "say_spaces" in do else "Second." if "say_second" in do else "Done, #FF0000."
+say({{"type": "result", "result": answer, "session_id": "abc", "is_error": False}})
 """
 
 
@@ -1127,3 +1131,57 @@ def test_a_round_that_cannot_be_followed_does_not_hang_the_chat(app, monkeypatch
     answer = done(app)[1]
     assert answer["state"] == "done" and answer["limit"] == "trouble" and answer["rounds"] == 1
     assert starts[1][0].wait(10) != 0  # not left behind
+
+
+def in_round(tmp_path, number, what):
+    (tmp_path / f"told.jsonl.round{number}").write_text(what, encoding="utf-8")
+
+
+@pytest.mark.parametrize("nothing", ["say_nothing", "say_spaces"])
+def test_a_round_without_an_answer_keeps_the_text_before(app, monkeypatch, tmp_path, nothing):
+    starts = painting(monkeypatch, app)
+    measuring(monkeypatch, app, (10.0, 0.0), (60.0, 0.0), (99.0, 0.0))
+    in_round(tmp_path, 2, "say_second")
+    in_round(tmp_path, 3, nothing)
+    whole(app)
+    answer = done(app)[1]
+    assert len(starts) == 3 and answer["state"] == "done" and answer["text"] == "Second."
+    assert answer["rounds"] == 3 and "limit" not in answer  # it gave a good result
+
+
+def test_after_a_round_without_an_answer_the_next_one_hears_the_text_before(app, monkeypatch, tmp_path):
+    starts = painting(monkeypatch, app)
+    measuring(monkeypatch, app, (10.0, 0.0), (60.0, 0.0), (99.0, 0.0))
+    in_round(tmp_path, 2, "say_nothing")
+    in_round(tmp_path, 3, "lost")
+    whole(app)
+    answer = done(app)[1]
+    assert len(starts) == 4 and answer["rounds"] == 3 and answer["text"] == "Done, #FF0000."
+    assert "You: Done, #FF0000." in said(app)
+
+
+def test_a_first_answer_that_is_empty_stays_as_it_was(app, monkeypatch):
+    painting(monkeypatch, app)
+    send(app, "say_nothing", pace="detailed")
+    assert done(app)[1]["text"].startswith("Claude Code stopped without an answer.")
+
+
+def test_a_look_for_half_painted_parts_counts_for_the_whole_job(app, monkeypatch):
+    painting(monkeypatch, app)
+    measuring(monkeypatch, app, (10.0, 0.0), (60.0, 0.0), (99.0, 0.0))
+    whole(app, "call_find_half_painted")  # in the first round only
+    assert done(app)[1]["rounds"] == 3
+    assert said(app, 1) == round_text(2, looked_line(10)) and said(app, 2) == round_text(3, looked_line(60))
+
+
+def test_every_run_is_tidied_away(app, monkeypatch):
+    starts = painting(monkeypatch, app)
+    measuring(monkeypatch, app, (10.0, 0.0), (60.0, 0.0), (99.0, 0.0))
+    whole(app)
+    done(app)
+    for thread in threading.enumerate():
+        if thread.name.startswith("paintpilot-job"):
+            thread.join(20)
+    assert len(starts) == 3
+    for process, _ in starts:
+        assert process.errors_file.closed and not os.path.exists(process.told.name)

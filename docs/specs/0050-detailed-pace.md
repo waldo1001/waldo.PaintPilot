@@ -218,7 +218,7 @@ So the goal of section 8, borders and backs visibly better, was **not met**: the
 **What `looked` is worth.** It says what was in a picture, not how near it was; the AI chooses the width. The chest needs 90 close-ups in 10 calls at the default of 12.2 mm, 20 at 30 mm, 16 at 35 mm, and 5 at 1000 mm, which still says 99%.
 The 2 calls of section 4 do not hold for a small model. A wider `inspect` starts the count again, so a job can end early as "no progress". An `inspect` by another AI program counts too.
 
-**Known fault.** An extra round that ends well with an empty answer shows the text of a failed run instead of that of the last good round. A separate `fix:` follows.
+**Repaired afterwards** (`fix/empty-extra-round`): an extra round that ended well with an empty answer showed the text of a failed run instead of that of the last good round.
 
 **After a limit**, a "go on" is sent in the pace of the project, so in Quick. Choose Detailed first and ask for the whole model.
 

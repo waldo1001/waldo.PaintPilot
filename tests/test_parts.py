@@ -174,3 +174,12 @@ def test_care_and_repainted(open_mesh):
     assert s.repainted(**before) == pytest.approx(1 / 6, abs=0.001)
     s.fill_all(3)
     assert s.care()["bare"] == 0.0 and s.repainted(**before) == pytest.approx(1.0, abs=0.001)
+
+
+def test_repainted_counts_area_not_triangles(open_mesh):
+    vertices, triangles = cube()
+    s = open_mesh((vertices * [1, 1, 3], triangles))  # the sides are three times as large as top and bottom
+    before = {**s.moment(), "operation": s.operations}
+    top = s.mesh.centers[:, 2] > s.mesh.bounds[1][2] - 0.01
+    s._commit("top", 2, [s.paint.fill_change(top, 2)])
+    assert top.sum() == 2 and s.repainted(**before) == pytest.approx(1 / 14, abs=0.001)  # not 2 of 12 triangles
