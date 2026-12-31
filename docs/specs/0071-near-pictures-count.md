@@ -177,6 +177,6 @@ Built as in section 5, with one difference. Review: LAND on 21ca4ec, in the firs
 - A width of 2.01 to 2.04 mm is told as 2.0, which the tool refuses when it is given back. Harmless.
 - Two test runs on a Mac aborted inside numba, one of them without the slicer tests; run again, both passed. Cause, shown under load afterwards: numba's workqueue layer may not be entered by two threads at once, and a job thread that one test left behind did so beside the next test; the tests now wait for their job threads.
 
-**Open question for waldo.** When a job that goes on fails at once, for example because the plan is used up, the button is gone and the next job starts at 0%. Recommended: keep the button and what was looked at when nothing was painted.
+**A job that goes on and fails at once.** As built here, for example because the plan is used up, the button is gone and the next job starts at 0%. waldo, 2026-12-31, in the chat with Claude: "yes, keep the button and the progress". Spec 0054 builds that.
 
 **Not tested.** With the real Claude Code: going on after a limit, a second round, *Stop*, a lost conversation, and a large or sculpted figure. The page has no automatic test; it was checked in headless Chrome with a throwaway script and a stand-in. A real mouse, Safari, Firefox, and the page on Windows or Linux.

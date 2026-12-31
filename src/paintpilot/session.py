@@ -47,6 +47,8 @@ class Session(PartTools, Aftercare):
         self.version = 0  # goes up with every visible change, for viewers
         self.opened = 0
         self.viewer: str | None = None
+        self.in_message = False  # the chat is working on a message
+        self.shown_at: tuple | None = None  # how the model was when ``inspect`` had shown all of it
 
     # ------------------------------------------------------------ project
 
@@ -105,6 +107,7 @@ class Session(PartTools, Aftercare):
             self.tour = None
             self.streaked = None
             self.toured: set[int] = set()
+            self.shown_at = None
             self.banded = np.zeros(len(mesh.triangles), np.bool_)  # has several colours on purpose
             self.region_sets: dict[tuple[str, float], list[int]] = {}
             self.done: list[Operation] = []

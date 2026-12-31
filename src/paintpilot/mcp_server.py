@@ -546,7 +546,8 @@ def build(session: Session) -> MCPServer:
     ) -> list:
         """Nine close-ups of a tour that shows ALL surface that can be seen, straight on, from every side. Each has a view
         id for the other tools (positions are those of the full 1000 pixel picture). Call it again until left is 0.
-        looked_at_percent tells how much of the surface you have seen. width_mm in the answer is the width that was used."""
+        looked_at_percent tells how much of the surface you have seen. width_mm in the answer is the width that was used.
+        When all was shown and something was painted since, a new tour starts."""
         return answer(session.inspect(start, width_mm))
 
     @tool

@@ -216,3 +216,39 @@ def test_the_width_of_the_answer_given_back_is_the_same_tour(open_mesh):
     first = s.inspect(width_mm=1000)
     then = s.inspect(width_mm=first["width_mm"])
     assert then["stops"] == first["stops"] and then["left"] < first["left"] and then["looked_at_percent"] > first["looked_at_percent"]
+
+
+def look_at_all(s):
+    out = s.inspect()
+    while out["left"]:
+        out = s.inspect()
+    return out
+
+
+def test_a_second_check_after_painting(string):
+    s = string
+    before = look_at_all(s)
+    s.fill_all(2)
+    assert "image" in s.inspect(start=0)  # looking again at one is no new tour, and does not count as having seen the paint
+    out = s.inspect()
+    assert "image" in out and out["looked_at_percent"] < before["looked_at_percent"]
+    before = look_at_all(s)
+    s.undo()
+    out = s.inspect()
+    assert "image" in out and out["looked_at_percent"] < before["looked_at_percent"]
+
+
+def test_no_second_check_without_painting(string):
+    s = string
+    look_at_all(s)
+    out = s.inspect()
+    assert "image" not in out and out["left"] == 0
+
+
+def test_a_repair_in_a_message_does_not_start_again(string):
+    s = string
+    s.in_message = True
+    look_at_all(s)
+    s.fill_all(2)
+    out = s.inspect()
+    assert "image" not in out and out["left"] == 0

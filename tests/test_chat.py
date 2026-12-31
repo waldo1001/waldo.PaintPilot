@@ -1317,7 +1317,8 @@ def test_only_a_limit_is_gone_on_with(app, monkeypatch, tmp_path):
     assert done(app)[1]["limit"] == "trouble"
     paints.clear()  # another message that paints nothing
     send(app, "what is this?", pace="quick"), wait(app)
-    assert app.session.toured and not goes_on(app, starts)
+    half_looked(app)  # as that message looked at it
+    assert not goes_on(app, starts)
 
     job()
     assert done(app)[1]["limit"] == "trouble"
@@ -1340,7 +1341,7 @@ def test_nothing_looked_at_is_not_gone_on_with(app, monkeypatch, tmp_path):
     job()
     assert goes_on(app, starts)
     job()
-    app.session.begin_tour()  # as a detailed message that could not start leaves it
+    app.session.begin_tour()  # as another program does that starts a tour of its own
     assert not goes_on(app, starts)
 
 
@@ -1389,3 +1390,121 @@ def test_a_conversation_lost_when_going_on(app, monkeypatch, tmp_path):
     whole(app), done(app)
     again = app.told()[number + 1]
     assert "--resume" not in again["arguments"] and chats.GO_ON_NOTE.format(looked=50) in again["content"][-1]["text"]
+
+
+# ------------------------------------------------------------ a new check starts at zero (spec 0054)
+
+
+@pytest.mark.parametrize("pace", ["quick", "normal", "detailed"])
+def test_every_message_starts_a_new_check(app, monkeypatch, pace):
+    starts = painting(monkeypatch, app)
+    half_looked(app)
+    send(app, "a belt", pace=pace), wait(app)
+    assert starts[0][1] == set()
+
+
+def test_in_message_while_working(app, monkeypatch, tmp_path):
+    assert app.session.in_message is False
+    send(app, "wait please"), wait(app, busy=True)
+    assert app.session.in_message is True
+    app.post("/api/chat", json={"do": "stop"})
+    wait(app)
+    assert app.session.in_message is False
+    send(app, "one"), wait(app)
+    assert app.session.in_message is False
+    send(app, "break")
+    assert done(app)[1]["state"] == "failed" and app.session.in_message is False
+    with monkeypatch.context() as broken:
+        def gone(self, *arguments):
+            raise OSError("gone")
+
+        broken.setattr(chats.Claude, "start", gone)
+        assert "error" in send(app, "two").json()
+    assert app.session.in_message is False
+    send(app, "wait please"), wait(app, busy=True)
+    app.session.open(write_project3(tmp_path / "b.3mf", [cube(cells=2)]))
+    app.get("/api/chat")
+    assert app.session.in_message is False
+
+
+def test_a_job_of_a_closed_project_that_ends_late_leaves_the_next_one_in_its_message(app, monkeypatch, tmp_path):
+    left_running, stop = [], chats.Claude.stop
+    send(app, "wait please"), wait(app, busy=True)
+    first = next(t for t in threading.enumerate() if t.name.startswith("paintpilot-job"))
+    with monkeypatch.context() as slow:  # the old run takes long to end
+        slow.setattr(chats.Claude, "stop", staticmethod(left_running.append))
+        app.session.open(write_project3(tmp_path / "b.3mf", [cube(cells=2)]))
+        app.get("/api/chat")
+    send(app, "wait please"), wait(app, busy=True)
+    stop(left_running[0])
+    first.join(30)
+    assert not first.is_alive() and app.session.in_message is True
+
+
+def limit_and_then_no_paint(monkeypatch, app, tmp_path):
+    """A job that ends at the limit trouble, half of the cube looked at. Later starts paint what is put in ``paints``."""
+    paints = [part(0.6)]
+    starts = painting(monkeypatch, app, lambda x: paints and paints[0](x))
+    measuring(monkeypatch, app, (10.0, 0.0), also=lambda: half_looked(app))
+    in_the_rounds(app, tmp_path, "break")
+    whole(app)
+    answer = done(app)[1]
+    assert answer["limit"] == "trouble" and "goes_on" not in answer
+    paints.clear()
+    return starts, paints
+
+
+def test_a_job_that_fails_at_once_can_go_on_later(app, monkeypatch, tmp_path):
+    starts, _ = limit_and_then_no_paint(monkeypatch, app, tmp_path)
+    (tmp_path / "told.jsonl.all").write_text("break", encoding="utf-8")
+    for _ in range(2):
+        number = len(starts)
+        whole(app)
+        answer = done(app)[1]
+        assert answer["state"] == "failed" and answer["goes_on"] is True
+        assert starts[number][1] == {0}
+    (tmp_path / "told.jsonl.all").unlink()
+    looked, told = pressed(app, starts)
+    assert looked == {0} and told.startswith(go_on_text(50))
+
+
+def test_a_failed_job_that_painted_starts_again(app, monkeypatch, tmp_path):
+    starts, paints = limit_and_then_no_paint(monkeypatch, app, tmp_path)
+    failing = tmp_path / "told.jsonl.all"
+    failing.write_text("break", encoding="utf-8")
+    paints[:] = [part(0.1)]
+    whole(app)
+    answer = done(app)[1]
+    assert answer["state"] == "failed" and "goes_on" not in answer
+    paints.clear()
+    failing.unlink()
+    assert not goes_on(app, starts)  # and it ends at the limit trouble again
+
+    failing.write_text("wait", encoding="utf-8")
+    whole(app), wait(app, busy=True)
+    app.post("/api/chat", json={"do": "stop"})
+    answer = done(app)[1]
+    assert answer["state"] == "stopped" and "goes_on" not in answer
+    failing.unlink()
+    assert not goes_on(app, starts)
+
+
+def test_a_first_job_that_fails_has_nothing_to_go_on_with(app, tmp_path):
+    half_looked(app)
+    (tmp_path / "told.jsonl.all").write_text("break", encoding="utf-8")
+    whole(app)
+    answer = done(app)[1]
+    assert answer["state"] == "failed" and "goes_on" not in answer
+
+
+@pytest.mark.parametrize("pace", ["quick", "normal", "detailed"])
+def test_a_message_that_cannot_start_keeps_the_check(app, monkeypatch, pace):
+    half_looked(app)
+    app.session.shown_at = (None, 0)
+
+    def gone(self, *arguments):
+        raise OSError("gone")
+
+    monkeypatch.setattr(chats.Claude, "start", gone)
+    assert "error" in send(app, "a belt", pace=pace).json()
+    assert app.session.toured == {0} and app.session.shown_at == (None, 0) and app.session.in_message is False
