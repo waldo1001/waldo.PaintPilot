@@ -492,6 +492,8 @@ class PartTools:
             largest = float((high - low).max())
             near = max(largest / 5, NEAR)
             going_on = self.tour[0] if self.tour is not None and self.toured else max(largest / 5, 12.0)
+            if self.toured and width_mm == round(self.tour[0], 1):
+                width_mm = None  # the width that was told, given back: the same tour
             width = float(min(width_mm or going_on, near))  # a wider one is no error
             if self.tour is None or self.tour[0] != width:
                 self.tour = (width, *plan(self.mesh, width))

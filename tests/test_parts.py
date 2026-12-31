@@ -209,3 +209,10 @@ def test_the_default_width_is_kept_when_it_is_not_a_round_number(open_mesh):
     then = s.inspect()  # the same tour, also with the unrounded width
     assert then["stops"] == first["stops"] and then["left"] < first["left"]
     assert s.inspect(width_mm=1000)["left"] == max(then["left"] - 9, 0)
+
+
+def test_the_width_of_the_answer_given_back_is_the_same_tour(open_mesh):
+    s = open_mesh(cube(263.7, cells=8))  # near is 52.74, told as 52.7
+    first = s.inspect(width_mm=1000)
+    then = s.inspect(width_mm=first["width_mm"])
+    assert then["stops"] == first["stops"] and then["left"] < first["left"] and then["looked_at_percent"] > first["looked_at_percent"]
