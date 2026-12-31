@@ -1,8 +1,8 @@
 ---
 issue: 71
 title: Only near pictures count as looked at up close, and Finish in detail goes on after a limit
-status: draft
-approved:
+status: approved
+approved: 2026-12-31, by waldo in the chat with Claude, who asked "Do you approve spec 0071 as written, including the one real run on your Claude account?": "yes, approve 0071, including the real run"
 depends: [50]
 ---
 
@@ -136,7 +136,7 @@ In `tests/test_memory.py`:
 
 In headless Chrome, 1280 and 800 pixels wide, with a stand-in: the button under an answer that stopped at each of the three limits, in the pace Quick and in the pace Detailed; not under a small job with `trouble`, not after *Take this back*, not while working. `node --check` on `app.js`.
 
-With the real Claude Code, on the maintainer's account, only when he said yes to it (section 9): the made-up chest, a quick draft and then *Finish in detail*, on Sonnet, **once**, with the wish of 0050. Write rounds, time, steps, the widths that were used, `looked`, `bare` and what changed in
+With the real Claude Code, on the maintainer's account (he said yes, see section 9; only the run named here): the made-up chest, a quick draft and then *Finish in detail*, on Sonnet, **once**, with the wish of 0050. Write rounds, time, steps, the widths that were used, `looked`, `bare` and what changed in
 `docs/TESTED.md`, also when it disappoints. Right is: every close-up that counts was at most 20 mm wide. A limit is not forced with the real program.
 
 ## 9. Decisions
@@ -145,14 +145,14 @@ With the real Claude Code, on the maintainer's account, only when he said yes to
 - 20 mm, or a fifth of a large model: waldo, same chat, chosen over 35 mm or a fifth (which Claude recommended) and over 35 mm for every size.
 - The second press goes on where it stopped, and starts at 0% when anything was painted in between: waldo, same chat.
 
-Proposed by Claude, to be approved with the spec:
+Proposed by Claude, approved with the spec:
 
 - A width that is too large is made smaller instead of refused: a refusal costs the AI a call and gives nothing.
 - The maximum counts in every pace and for other AI programs, because `inspect` is the same tool everywhere.
 - `inspect` without a width goes on with the width of the tour. Otherwise the second job would start at 0% because of another width.
 - The button also comes after the limit `trouble`, when the job was about the whole model.
 - Changing a filament colour in between does not start again: the borders are where they were.
-- One real job on his account (section 8).
+- One real job on his account (section 8): waldo, same chat: "including the real run".
 
 **Untried:** whether closer pictures make the AI find more mistakes. The chest was clean after a quick draft, so it will hardly show that.
 
