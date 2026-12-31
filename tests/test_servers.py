@@ -258,3 +258,16 @@ def test_the_example_texts():
     for text in ("Recorded: with Claude this took ", "That is how it works. Open your own model, or go on with this one.",
                  "Example: treasure chest", "The example has no printer settings"):
         assert text in script, text
+
+
+def test_a_drop_on_the_start_screen():
+    page = (web.STATIC / "index.html").read_text(encoding="utf-8")
+    script = (web.STATIC / "app.js").read_text(encoding="utf-8")
+    button = "Open your own model..."
+    for text in (f'To open a model, press "{button}". PaintPilot cannot see in which folder a dropped file is.',
+                 "Open a model first. Then you can drop a picture here to paint from.",
+                 "Only pictures can go into the chat. Use Open... for a model."):
+        assert text in script, text
+    assert f'<button id="openFirst">{button}<small>' in page
+    assert "body.drop:not(.empty)::after" in page
+    assert "body.drop::after" not in page

@@ -775,11 +775,22 @@ async function addPictures(files) {
   }
   showSpots(); $('text').focus();
 }
+// Files while no model is open: none is read, the page says what to do. While a window is open or something loads, nothing.
+function answerOnStart(files) {
+  if ($('needBox').open || !$('browseBox').hidden || !$('printerBox').hidden || busy) return;
+  const model = !canChat || [...files].some((file) => !file.type.startsWith('image/'));
+  say(model ? 'To open a model, press "Open your own model...". PaintPilot cannot see in which folder a dropped file is.'
+    : 'Open a model first. Then you can drop a picture here to paint from.');
+}
 // While the window is open files are ignored, and still kept from the browser, which would open them.
 document.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes('Files')) { e.preventDefault(); if (!$('needBox').open) document.body.classList.add('drop'); } });
 document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('drop'); });
-document.addEventListener('drop', (e) => { if (e.dataTransfer?.files.length) { e.preventDefault(); document.body.classList.remove('drop'); if (canChat && !$('needBox').open) addPictures(e.dataTransfer.files); } });
-document.addEventListener('paste', (e) => { if (canChat && e.clipboardData?.files.length) { e.preventDefault(); if (!$('needBox').open) addPictures(e.clipboardData.files); } });
+document.addEventListener('drop', (e) => { if (e.dataTransfer?.files.length) { e.preventDefault(); document.body.classList.remove('drop'); if (document.body.classList.contains('empty')) answerOnStart(e.dataTransfer.files); else if (canChat && !$('needBox').open) addPictures(e.dataTransfer.files); } });
+document.addEventListener('paste', (e) => {
+  if (!e.clipboardData?.files.length) return;  // a path pasted as text lands in its field
+  if (document.body.classList.contains('empty')) { e.preventDefault(); answerOnStart(e.clipboardData.files); }
+  else if (canChat) { e.preventDefault(); if (!$('needBox').open) addPictures(e.clipboardData.files); }
+});
 $('attach').onclick = () => $('files').click();
 $('files').onchange = () => { addPictures([...$('files').files]); $('files').value = ''; };
 

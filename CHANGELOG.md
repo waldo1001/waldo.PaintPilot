@@ -4,6 +4,7 @@ For users. The newest version is on top; the release page shows the same text.
 
 ## Unreleased
 
+- Dropping a model or a picture on the start screen now says what to do instead.
 - Setting up the chat is easier: the window shows how to install Claude Code, opens the sign-in for you, and sees when it is ready.
 - Streaks stay on the thing you asked for: the AI can name it, and is told when streaks reached other things of the same colour.
 - Linux: PaintPilot finds the Flatpak of PrusaSlicer 3.0 and uses it for STL files, mixes and the print check.
