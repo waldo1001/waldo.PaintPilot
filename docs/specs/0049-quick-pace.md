@@ -166,7 +166,7 @@ Built as in section 5. Review: FIX, FIX, LAND on 258b1e5.
 **Measured** (the made-up chest, `docs/TESTED.md`): Quick 20 and 18 s, Normal 31 and 26 s. Quick takes two thirds of the time, not at most half: **that goal was missed**. All four left 0% unpainted: that goal was met.
 Quick used the checking tools in neither run, so blocking them (section 9) would hardly help. A small chest does not show how much time Quick saves on a large figure, or how rough it is there.
 
-**Known fault.** A message sent while another project loads gives that project the pace of the previous one, against criterion 4. A separate `fix:` follows.
+**Repaired afterwards** (`fix/pace-other-project`): a message sent while another project loaded gave that project the pace of the previous one. Left: the short moment before the page has noticed the other model.
 
 **Open question for waldo.** Read literally, the note forbids changing filaments on a painted model also when he allows it himself.
 

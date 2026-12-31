@@ -361,7 +361,8 @@ async function refresh() {
   $('file').textContent = state.example ? 'Example: treasure chest' : `${nameOf(state.project.path)} | ${state.project.printer} | ${state.project.size_mm.join(' x ')} mm`;
   $('file').title = state.project.path;
   // Another model, perhaps opened in another tab: a message that waits for Claude Code was for the old one.
-  if (state.mesh !== meshKey) { awaiting = null; if (need?.what === 'claude') dismissNeed(); closeHand(); spots = []; pictures = []; showSpots(); review = null; showReview(); compare(false); choices.forEach(dropLayer); choices = []; shownChoices = ''; say('Loading the model...'); await loadMesh(); meshKey = state.mesh; say(''); }
+  // The pace is that of the project: while this one loads none is shown or sent, and the chat fills it in again.
+  if (state.mesh !== meshKey) { $('pace').value = ''; chatVersion = null; awaiting = null; if (need?.what === 'claude') dismissNeed(); closeHand(); spots = []; pictures = []; showSpots(); review = null; showReview(); compare(false); choices.forEach(dropLayer); choices = []; shownChoices = ''; say('Loading the model...'); await loadMesh(); meshKey = state.mesh; say(''); }
   showExample(state);
   await loadPaint();
   lastLog = state.log; await loadOld(lastLog); await loadChoices(state.variations);
