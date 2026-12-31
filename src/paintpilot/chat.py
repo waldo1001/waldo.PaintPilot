@@ -86,6 +86,7 @@ WHOLE_NOTE = (
     "with the tools for the whole model. The app measures how much of the surface you looked at with inspect and sends you back when it is too little."
 )
 THING_NOTE = "Only what he asks for: do not touch other things. Use inspect only when he asks for the whole model."
+GO_ON_NOTE = "This goes on with the last job, which stopped at a limit. You looked at {looked}% of the surface up close already, and inspect goes on with the rest: leave width_mm out."
 AGAIN_NOTE = "Round 2, from the app, not from him. Look once more at everything you painted for his last message, up close and from all sides, and repair what is not right. Do not touch other things. Then answer him again, about the whole job, in the same way."
 # The project belongs to the viewer: the agent must not swap it under the user.
 NOT_ALLOWED = ("open_project", "study_picture", "create_project", "list_printers", "import_v2_paint", "slice_check")
@@ -229,6 +230,7 @@ class Chat:
         self.conversation: str | None = None
         self.running: subprocess.Popen | None = None
         self.busy = False
+        self.unfinished: tuple | None = None  # how the model was when a job for the whole model stopped at a limit
         self.pace = "normal"  # belongs to the project, other than the model
         self.notes: list[str] = []
         self.seen_operation, self.seen_place = 0, None
@@ -249,6 +251,10 @@ class Chat:
 
     def _seen(self) -> None:
         self.seen_operation, self.seen_place = self.session.operations, self.session._place()
+
+    def _stand(self) -> tuple:
+        """Changes with every paint, Undo and project, not with a filament colour. Undo and then Redo give the same."""
+        return (self.session.opened, self.session._place(), self.session.operations)
 
     def _changed(self) -> None:
         self.version += 1
@@ -336,8 +342,9 @@ class Chat:
                     extra, shown = library.use_look(self.session, look)
                     given = [_picture(p) for p in shown] + given
                 try:
-                    content = self._content(text, spots, camera, given, extra, now, whole)
-                    if now == "detailed":
+                    going_on = whole and self.unfinished == self._stand() and self.session.looked_at() > 0
+                    content = self._content(text, spots, camera, given, extra, now, whole, going_on)
+                    if now == "detailed" and not going_on:
                         self.session.begin_tour()  # what was looked at for an earlier job does not count
                     process = self.agent.start(content, self.tools_at, self.model, self.conversation)
                 except Exception:
@@ -381,7 +388,7 @@ class Chat:
             return {"played": number}
 
     def _content(self, text: str, spots: list[dict], camera, given: list[bytes] = (), extra: str = "", pace: str = "normal",
-                 whole: bool = False) -> list[dict]:
+                 whole: bool = False, going_on: bool = False) -> list[dict]:
         session = self.session
         by_hand = [o for o in session.done if o.number > self.seen_operation]
         notes = list(self.notes)
@@ -393,7 +400,8 @@ class Chat:
         if pace == "quick":
             notes.insert(0, QUICK_NOTE)
         elif pace == "detailed":
-            notes.insert(0, f"{DETAILED_NOTE} {WHOLE_NOTE if whole else THING_NOTE}")
+            go_on = " " + GO_ON_NOTE.format(looked=f"{session.looked_at():.0f}") if going_on else ""
+            notes.insert(0, f"{DETAILED_NOTE} {WHOLE_NOTE if whole else THING_NOTE}{go_on}")
         elif next((m["pace"] for m in reversed(self.messages) if m["who"] == "you" and "pace" in m), pace) != pace:
             notes.insert(0, NORMAL_NOTE)
         lines = [f"[{n}]" for n in notes]
@@ -563,6 +571,8 @@ class Chat:
                     answer["mixed"] = found["mixed"]
                 if answer["repaired"]:
                     self.notes.append(f"The app repaired {answer['repaired']} small bits that you missed last time.")
+            # Every answer says anew whether there is something to go on with.
+            self.unfinished = self._stand() if not stopped and "limit" in answer and "looked" in answer else None
             if self.running is process:
                 self.running, self.busy = None, False
                 self._seen()

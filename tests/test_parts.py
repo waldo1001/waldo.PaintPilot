@@ -183,3 +183,36 @@ def test_repainted_counts_area_not_triangles(open_mesh):
     top = s.mesh.centers[:, 2] > s.mesh.bounds[1][2] - 0.01
     s._commit("top", 2, [s.paint.fill_change(top, 2)])
     assert top.sum() == 2 and s.repainted(**before) == pytest.approx(1 / 14, abs=0.001)  # not 2 of 12 triangles
+
+
+def test_a_close_up_is_near(open_mesh):
+    s = open_mesh(cube(60.0))
+    assert s.inspect(width_mm=1000)["width_mm"] == 20.0
+    assert s.inspect(width_mm=9)["width_mm"] == 9.0
+    assert open_mesh(cube(250.0)).inspect(width_mm=1000)["width_mm"] == 50.0
+
+
+def test_a_tour_keeps_its_width(open_mesh):
+    s = open_mesh(cube(60.0))
+    first = s.inspect(width_mm=9)
+    then = s.inspect()
+    assert then["stops"] == first["stops"] and then["width_mm"] == 9.0 and then["left"] < first["left"]
+    assert s.inspect(start=0)["width_mm"] == 9.0 and s.care()["left"] == then["left"]
+    s.begin_tour()
+    assert s.inspect()["width_mm"] == 12.0
+
+
+def test_the_default_width_is_kept_when_it_is_not_a_round_number(open_mesh):
+    s = open_mesh(cube(263.7, cells=8))  # near is 52.74, told as 52.7
+    first = s.inspect(width_mm=1000)
+    assert first["width_mm"] == 52.7
+    then = s.inspect()  # the same tour, also with the unrounded width
+    assert then["stops"] == first["stops"] and then["left"] < first["left"]
+    assert s.inspect(width_mm=1000)["left"] == max(then["left"] - 9, 0)
+
+
+def test_the_width_of_the_answer_given_back_is_the_same_tour(open_mesh):
+    s = open_mesh(cube(263.7, cells=8))  # near is 52.74, told as 52.7
+    first = s.inspect(width_mm=1000)
+    then = s.inspect(width_mm=first["width_mm"])
+    assert then["stops"] == first["stops"] and then["left"] < first["left"] and then["looked_at_percent"] > first["looked_at_percent"]

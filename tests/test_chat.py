@@ -1185,3 +1185,202 @@ def test_every_run_is_tidied_away(app, monkeypatch):
     assert len(starts) == 3
     for process, _ in starts:
         assert process.errors_file.closed and not os.path.exists(process.told.name)
+
+
+# ------------------------------------------------------------ going on after a limit (spec 0071)
+
+GOES_ON = "This goes on with the last job"
+
+
+def half_looked(app):
+    """A tour of two close-ups on the cube, of which the first was taken: 50% looked at."""
+    first = np.repeat([0, 1], len(app.session.mesh.triangles) // 2)
+    app.session.tour, app.session.toured = (10.0, [{"covered": 0.5}, {"covered": 1.0}], first), {0}
+
+
+def go_on_text(percent):
+    return f"[{chats.DETAILED_NOTE} {chats.WHOLE_NOTE} {chats.GO_ON_NOTE.format(looked=percent)}]\n"
+
+
+def pressed(app, starts):
+    """Finish in detail: what was looked at when the agent started, and the text it got."""
+    number, told = len(starts), len(app.told())
+    whole(app)
+    done(app)
+    return starts[number][1], said(app, told)
+
+
+def test_finish_in_detail_goes_on_after_a_limit(app, monkeypatch):
+    starts = painting(monkeypatch, app)
+    measuring(monkeypatch, app, *[(x, 0.0) for x in (10.0, 20.0, 30.0, 40.0, 50.0)], also=lambda: half_looked(app))
+    whole(app)
+    assert done(app)[1]["limit"] == "rounds"
+    looked, told = pressed(app, starts)
+    assert looked == {0} and told.startswith(go_on_text(50)) and told.endswith("Finish this in detail.")
+
+
+@pytest.mark.parametrize("limit", ["time", "trouble"])
+def test_going_on_after_time_and_trouble(app, monkeypatch, tmp_path, limit):
+    starts = painting(monkeypatch, app)
+
+    def looked():
+        half_looked(app)
+        if limit == "time":
+            app.talk.messages[-1]["started"] -= 21 * 60
+
+    measuring(monkeypatch, app, (10.0, 0.0), also=looked)
+    if limit == "trouble":
+        in_the_rounds(app, tmp_path, "break")
+    whole(app)
+    assert done(app)[1]["limit"] == limit
+    looked_at, told = pressed(app, starts)
+    assert looked_at == {0} and told.startswith(go_on_text(50))
+
+
+def limited(monkeypatch, app, tmp_path):
+    """Every whole job from now on ends at the limit trouble, half of the cube looked at."""
+    starts = painting(monkeypatch, app, part(0.6))
+    measuring(monkeypatch, app, (10.0, 0.0), also=lambda: half_looked(app))
+    in_the_rounds(app, tmp_path, "break")
+
+    def job():
+        whole(app)
+        assert done(app)[1]["limit"] == "trouble"
+
+    return starts, job
+
+
+def goes_on(app, starts):
+    looked, told = pressed(app, starts)
+    assert bool(looked) == (GOES_ON in told)
+    return GOES_ON in told
+
+
+def test_painting_in_between_starts_again(app, monkeypatch, tmp_path):
+    starts, job = limited(monkeypatch, app, tmp_path)
+    job()
+    assert goes_on(app, starts)  # nothing was painted
+    for between in (lambda: app.session.fill_all(3), app.session.undo, lambda: (app.session.fill_all(3), app.session.undo())):
+        job()
+        between()
+        assert not goes_on(app, starts)
+    job()
+    app.session.undo(), app.session.redo()  # the same place again
+    assert goes_on(app, starts)
+
+
+def test_taking_back_starts_again(app, monkeypatch, tmp_path):
+    starts, job = limited(monkeypatch, app, tmp_path)
+    job()
+    assert goes_on(app, starts)
+    job()
+    number = app.get("/api/chat").json()["messages"][-2]["id"]
+    app.post("/api/chat", json={"do": "back", "message": number})
+    assert not goes_on(app, starts)
+
+
+def test_only_a_limit_is_gone_on_with(app, monkeypatch, tmp_path):
+    paints = [part(0.6)]
+    starts = painting(monkeypatch, app, lambda x: paints and paints[0](x))
+    rows = [(10.0, 0.0)]
+    monkeypatch.setattr(app.session, "care", lambda: half_looked(app) or {"looked": rows[0][0], "left": 5, "bare": rows[0][1]})
+
+    def job(how="break"):
+        in_the_rounds(app, tmp_path, how)
+        paints[:] = [part(0.6)]
+        whole(app)
+
+    job()
+    assert done(app)[1]["limit"] == "trouble" and goes_on(app, starts)
+
+    rows[0] = (99.0, 0.0)  # no limit
+    job("")
+    assert "limit" not in done(app)[1] and not goes_on(app, starts)
+
+    rows[0] = (10.0, 0.0)
+    job("wait")  # Stop in the second round
+    for _ in range(200):
+        if app.get("/api/chat").json()["messages"][-1].get("step") == "Round 2: Painting":
+            break
+        time.sleep(0.05)
+    app.post("/api/chat", json={"do": "stop"})
+    assert done(app)[1]["state"] == "stopped"
+    in_the_rounds(app, tmp_path, "")
+    assert not goes_on(app, starts)
+
+    job()
+    assert done(app)[1]["limit"] == "trouble"
+    paints.clear()  # another message that paints nothing
+    send(app, "what is this?", pace="quick"), wait(app)
+    assert app.session.toured and not goes_on(app, starts)
+
+    job()
+    assert done(app)[1]["limit"] == "trouble"
+    paints.clear()
+    number = len(starts)
+    send(app, "go on", pace="detailed"), wait(app)
+    assert starts[number][1] == set() and GOES_ON not in said(app, number)
+
+    paints[:] = [part(0.1)]  # a small job: a limit, but nothing was measured
+    in_the_rounds(app, tmp_path, "break")
+    send(app, "a small thing", pace="detailed")
+    answer = done(app)[1]
+    assert answer["limit"] == "trouble" and "looked" not in answer
+    half_looked(app)
+    assert not goes_on(app, starts)
+
+
+def test_nothing_looked_at_is_not_gone_on_with(app, monkeypatch, tmp_path):
+    starts, job = limited(monkeypatch, app, tmp_path)
+    job()
+    assert goes_on(app, starts)
+    job()
+    app.session.begin_tour()  # as a detailed message that could not start leaves it
+    assert not goes_on(app, starts)
+
+
+def test_a_job_that_cannot_start_keeps_what_was_looked_at(app, monkeypatch, tmp_path):
+    starts, job = limited(monkeypatch, app, tmp_path)
+    job()
+    with monkeypatch.context() as broken:
+        def gone(self, *arguments):
+            raise OSError("gone")
+
+        broken.setattr(chats.Claude, "start", gone)
+        assert "error" in whole(app).json()
+    assert goes_on(app, starts)
+
+
+def test_another_project_is_not_gone_on_with(app, monkeypatch, tmp_path):
+    other = write_project3(tmp_path / "b.3mf", [cube(cells=2)])
+    starts, job = limited(monkeypatch, app, tmp_path)
+    job()
+    assert goes_on(app, starts)
+    job()
+    app.session.open(other)
+    half_looked(app)  # as another program that looked at the new one would
+    assert not goes_on(app, starts)
+
+
+def test_another_project_is_not_gone_on_with_when_nothing_was_painted(app, monkeypatch, tmp_path):
+    """Both projects are then as they were opened: only the project itself differs."""
+    other = write_project3(tmp_path / "b.3mf", [cube(cells=2)])
+    starts = painting(monkeypatch, app)
+    measuring(monkeypatch, app, (10.0, 0.0), also=lambda: half_looked(app))
+    in_the_rounds(app, tmp_path, "break")
+    whole(app)
+    assert done(app)[1]["limit"] == "trouble"
+    app.session.open(other)
+    half_looked(app)
+    assert not goes_on(app, starts)
+
+
+def test_a_conversation_lost_when_going_on(app, monkeypatch, tmp_path):
+    starts, job = limited(monkeypatch, app, tmp_path)
+    job()
+    (tmp_path / "told.jsonl.all").write_text("lost", encoding="utf-8")
+    in_the_rounds(app, tmp_path, "")
+    number = len(app.told())
+    whole(app), done(app)
+    again = app.told()[number + 1]
+    assert "--resume" not in again["arguments"] and chats.GO_ON_NOTE.format(looked=50) in again["content"][-1]["text"]

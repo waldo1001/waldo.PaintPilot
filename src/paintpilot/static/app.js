@@ -712,12 +712,12 @@ const withSwatches = (text) => text.split(/(#[0-9a-fA-F]{6}\b)/).flatMap((t, i) 
 
 // Why a detailed answer stopped with something still open.
 const LIMITS = {
-  rounds: 'Stopped after 5 rounds. Press Send with "go on" to continue.',
-  time: 'Stopped after 20 minutes. Press Send with "go on" to continue.',
+  rounds: 'Stopped after 5 rounds.',
+  time: 'Stopped after 20 minutes.',
   trouble: 'Claude Code stopped in the last round. What was painted is there.',
 };
 
-// Under a quick draft: the same conversation goes on until the whole model was looked at. What he typed stays.
+// Under a quick draft, and under an answer that stopped at a limit: the same conversation goes on until the whole model was looked at. What he typed stays.
 async function finishInDetail() {
   const body = { do: 'send', text: '', whole: true, spots: [], pictures: [], model: $('model').value, camera: cameraData() };
   await chat(body, () => { $('talk').scrollTop = $('talk').scrollHeight; });
@@ -756,7 +756,8 @@ async function refreshChat() {
         if (m.mixed && !m.back) box.append(element('small', {}, `${m.mixed.percent}% of the model is in large areas of mixed colour. They print as visible stripes. Ask for plain filaments there.`));
         if (m.doubts?.length && !m.back && !state.busy) box.append(element('button', { className: 'doubts', onclick: () => startReview(m.doubts, m.id) }, `Look at ${m.doubts.length} doubtful ${m.doubts.length === 1 ? 'place' : 'places'}`), ' ');
         if (!m.back && !state.busy && state.messages.find((y) => y.id === m.id - 1)?.can_go_back !== false) box.append(element('button', { title: 'Put the model back as it was before this message, later changes included', onclick: () => chat({ do: 'back', message: m.id - 1 }) }, 'Take this back'));
-        if (m === state.messages.at(-1) && m.pace === 'quick' && m.painted && m.state === 'done' && !m.back && !state.busy) {
+        const draft = m.pace === 'quick' && m.painted, more = m.limit && m.looked !== undefined;
+        if (m === state.messages.at(-1) && (draft || more) && m.state === 'done' && !m.back && !state.busy) {
           box.append(' ', element('button', { title: 'Looks at the whole model up close and repairs, up to 5 rounds. Keeps the colours. Can take 20 minutes or longer.', onclick: (e) => { if (e.detail < 2) finishInDetail(); } }, 'Finish in detail'));
         }
       }

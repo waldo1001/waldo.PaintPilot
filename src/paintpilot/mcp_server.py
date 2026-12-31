@@ -539,11 +539,11 @@ def build(session: Session) -> MCPServer:
     @tool
     def inspect(
         start: Annotated[int | None, Field(ge=0, description="Go to this stop; leave out for the next ones")] = None,
-        width_mm: Annotated[float | None, Field(gt=2, description="Width of one close-up; keep it the same for a whole tour")] = None,
+        width_mm: Annotated[float | None, Field(gt=2, description="Width of one close-up. At most 20, or a fifth of a large model: a wider one is made that. Leave out to go on with the width of this tour")] = None,
     ) -> list:
         """Nine close-ups of a tour that shows ALL surface that can be seen, straight on, from every side. Each has a view
         id for the other tools (positions are those of the full 1000 pixel picture). Call it again until left is 0.
-        looked_at_percent tells how much of the surface you have seen."""
+        looked_at_percent tells how much of the surface you have seen. width_mm in the answer is the width that was used."""
         return answer(session.inspect(start, width_mm))
 
     @tool
