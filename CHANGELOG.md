@@ -5,6 +5,7 @@ For users. The newest version is on top; the release page shows the same text.
 ## Unreleased
 
 - Choose Quick beside your message for a fast first impression of a whole model. Normal stays as it was.
+- Detailed: PaintPilot goes on until the whole model was looked at up close, and says how much that was. *Finish in detail* does it with a quick draft.
 - More solid colours than toolheads: a toolhead can print one colour below a height and another above it. PaintPilot proposes it in the chat, shows both colours, and lists in the Print tab when to change the filament. For printers with separate toolheads.
 - The print check now leaves a model at the height it has in the project. Time and filament can differ from before for a model that floats above the bed or is sunk into it.
 - Large surfaces get a plain filament, and colour mixes are kept for small details: a mix prints as thin stripes. The chat and the Print tab say when a large area is in a mix.

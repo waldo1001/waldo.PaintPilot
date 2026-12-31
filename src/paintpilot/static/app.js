@@ -710,6 +710,19 @@ async function chat(body, done, without) {
 // Colour codes in an answer get a small swatch.
 const withSwatches = (text) => text.split(/(#[0-9a-fA-F]{6}\b)/).flatMap((t, i) => (i % 2 ? [swatch(t, 'code'), t] : [t.replace(/\*\*|`/g, '')]));
 
+// Why a detailed answer stopped with something still open.
+const LIMITS = {
+  rounds: 'Stopped after 5 rounds. Press Send with "go on" to continue.',
+  time: 'Stopped after 20 minutes. Press Send with "go on" to continue.',
+  trouble: 'Claude Code stopped in the last round. What was painted is there.',
+};
+
+// Under a quick draft: the same conversation goes on until the whole model was looked at. What he typed stays.
+async function finishInDetail() {
+  const body = { do: 'send', text: '', whole: true, spots: [], pictures: [], model: $('model').value, camera: cameraData() };
+  await chat(body, () => { $('talk').scrollTop = $('talk').scrollHeight; });
+}
+
 async function refreshChat() {
   const state = await (await fetch('/api/chat')).json();
   if (state.version === chatVersion) return;
@@ -736,11 +749,16 @@ async function refreshChat() {
       } else if (m.state === 'working') {
         box.append(element('span', { className: 'working' }, `${m.step}...`));
       } else {
-        box.append(...withSwatches(m.text), element('small', {}, m.recorded ? `Recorded: with Claude this took ${m.seconds} s.` : `${m.seconds ?? 0} s, ${m.steps} steps${m.pace === 'quick' ? ', quick draft' : ''}`));
+        box.append(...withSwatches(m.text), element('small', {}, m.recorded ? `Recorded: with Claude this took ${m.seconds} s.` : `${m.seconds ?? 0} s, ${m.steps} steps${m.rounds ? `, ${m.rounds} ${m.rounds === 1 ? 'round' : 'rounds'}` : ''}${m.pace === 'quick' ? ', quick draft' : ''}`));
+        if (m.looked !== undefined) box.append(element('small', {}, `Looked at ${Math.round(m.looked)}% up close, ${m.bare.toFixed(1)}% has no paint`));
+        if (m.limit) box.append(element('small', {}, LIMITS[m.limit]));
         if (m.repaired) box.append(element('small', {}, `Checked afterwards: ${m.repaired} missed ${m.repaired === 1 ? 'bit' : 'bits'} repaired`));
         if (m.mixed && !m.back) box.append(element('small', {}, `${m.mixed.percent}% of the model is in large areas of mixed colour. They print as visible stripes. Ask for plain filaments there.`));
         if (m.doubts?.length && !m.back && !state.busy) box.append(element('button', { className: 'doubts', onclick: () => startReview(m.doubts, m.id) }, `Look at ${m.doubts.length} doubtful ${m.doubts.length === 1 ? 'place' : 'places'}`), ' ');
         if (!m.back && !state.busy && state.messages.find((y) => y.id === m.id - 1)?.can_go_back !== false) box.append(element('button', { title: 'Put the model back as it was before this message, later changes included', onclick: () => chat({ do: 'back', message: m.id - 1 }) }, 'Take this back'));
+        if (m === state.messages.at(-1) && m.pace === 'quick' && m.painted && m.state === 'done' && !m.back && !state.busy) {
+          box.append(' ', element('button', { title: 'Looks at the whole model up close and repairs, up to 5 rounds. Keeps the colours. Can take 20 minutes or longer.', onclick: (e) => { if (e.detail < 2) finishInDetail(); } }, 'Finish in detail'));
+        }
       }
       return box;
     });

@@ -1,7 +1,7 @@
 ---
 issue: 50
 title: Detailed work that goes on until the whole model was looked at up close
-status: approved
+status: built
 approved: 2026-12-30, by waldo in the chat with Claude, who asked "Do you approve specs 0049 and 0050 as written": "approve both specs, and yes, use my account"
 depends: [49]
 ---
@@ -198,3 +198,33 @@ Spec 0032 (draft) puts a limit in dollars on a message. When that is approved, i
 - One real figure, quick and then finished in detail: is the difference worth the time and usage?
 
 ## 11. Built
+
+Built as in section 5. Review: LAND on 2a8a29d, in the first round.
+
+**Different from this spec.**
+
+- `repainted` also takes `later=()`, for the second colours that a moment carries since #63, so that `repainted(**before)` works.
+- A conversation lost in an extra round is started again when that run took no step (before: when the job had none). The new conversation is told the earlier talk, this message, the last good answer and the detailed note.
+- A stopped answer keeps `rounds`, and gets no `looked`, `bare` or `limit`.
+- Before a round starts, the chat also notices another project that was opened without *Stop*.
+- When the measuring itself fails, the rounds end without `looked` and without `limit`: the text about Claude Code would be wrong there.
+- Only extra rounds have `Round {n}: ` in front of their steps.
+- "The first time" in the row `looked` means the first measurement.
+- After a failed round of a job for the whole model, it is measured again.
+
+**Measured** (the made-up chest, a quick draft and then *Finish in detail*, `docs/TESTED.md`): both jobs took 1 round, looked at 97% and left 0% bare. Neither changed a single triangle.
+So the goal of section 8, borders and backs visibly better, was **not met**: the chest was too easy to show it, the drafts were clean.
+
+**What `looked` is worth.** It says what was in a picture, not how near it was; the AI chooses the width. The chest needs 90 close-ups in 10 calls at the default of 12.2 mm, 20 at 30 mm, 16 at 35 mm, and 5 at 1000 mm, which still says 99%.
+The 2 calls of section 4 do not hold for a small model. A wider `inspect` starts the count again, so a job can end early as "no progress". An `inspect` by another AI program counts too.
+
+**Known fault.** An extra round that ends well with an empty answer shows the text of a failed run instead of that of the last good round. A separate `fix:` follows.
+
+**After a limit**, a "go on" is sent in the pace of the project, so in Quick. Choose Detailed first and ask for the whole model.
+
+**Open questions for waldo.**
+
+1. What counts as near? Recommended: a maximum width, for example 35 mm or a fifth of the model, whichever is larger. Or only another sentence on the page, or leave it.
+2. How to go on after a limit? Recommended: show *Finish in detail* again under an answer that reached a limit. Or recognise "go on", or leave it.
+
+**Not tested.** With the real Claude Code: a second round, a limit, *Stop*, a lost conversation, a small wish in Detailed, and a large or sculpted figure. The page has no automatic test; it was checked in headless Chrome with a throwaway script and a stand-in. A real mouse, Safari, Firefox, and the page on Windows or Linux.
