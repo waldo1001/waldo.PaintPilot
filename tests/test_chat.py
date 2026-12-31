@@ -3,6 +3,7 @@ import io
 import json
 import os
 import sys
+import threading
 import time
 
 import numpy as np
@@ -20,17 +21,23 @@ CAMERA = {"azimuth": 0, "elevation": 0, "target": [180, 180, 10], "scale": 20, "
 # Stands in for Claude Code: keeps what it was told, says one step, waits when asked to, answers.
 AGENT = """#!{python}
 # coding: utf-8
-import json, sys, time
+import json, os, re, sys, time
 told = json.loads(sys.stdin.buffer.readline())
 given = {{x: open(sys.argv[sys.argv.index(x) + 1], encoding="utf-8").read() for x in ("--system-prompt-file", "--mcp-config")}}
 open({log!r}, "a").write(json.dumps({{"arguments": sys.argv[1:], "given": given, "content": told["message"]["content"]}}) + "\\n")
 text = told["message"]["content"][-1]["text"]
+do = text
+for kind, wanted in ((".all", True), (".rounds", text.startswith("[Round ") or "\\n[Round " in text)):
+    if wanted and os.path.exists({log!r} + kind):
+        do += open({log!r} + kind, encoding="utf-8").read()
 def say(x): sys.stdout.buffer.write((json.dumps(x, ensure_ascii=False) + "\\n").encode()), sys.stdout.flush()
+if "lost" in do and "--resume" in sys.argv: sys.exit("No conversation found with session ID")
 say({{"type": "system", "session_id": "abc"}})
 say({{"type": "assistant", "message": {{"content": [{{"type": "tool_use", "name": "mcp__paintpilot__match_color", "input": {{}}}}]}}}})
-if "wait" in text: time.sleep(60)
+for tool in re.findall(r"call_(\w+)", do): say({{"type": "assistant", "message": {{"content": [{{"type": "tool_use", "name": "mcp__paintpilot__" + tool, "input": {{}}}}]}}}})
+if "wait" in do: time.sleep(60)
 if "echo" in text: say({{"type": "result", "result": text[-6:], "session_id": "abc", "is_error": False}}), sys.exit()
-if "break" in text: sys.exit("not signed in")
+if "break" in do: sys.exit("not signed in")
 say({{"type": "result", "result": "Done, #FF0000.", "session_id": "abc", "is_error": False}})
 """
 
@@ -624,7 +631,7 @@ def test_normal_adds_nothing(app):
     app.post("/api/chat", json={"do": "send", "text": "make it red"})
     state = wait(app)
     assert said(app) == "make it red"
-    assert state["pace"] == "normal" and state["paces"] == {"quick": "Quick", "normal": "Normal"}
+    assert state["pace"] == "normal" and state["paces"] == {"quick": "Quick", "normal": "Normal", "detailed": "Detailed"}
     assert [m["pace"] for m in state["messages"]] == ["normal", "normal"]
 
 
@@ -674,6 +681,449 @@ def test_an_unknown_pace(app):
     app.post("/api/chat", json={"do": "pace", "pace": "quick"})
     for unknown in ("slow", "", ["quick"], [], {"a": 1}):
         for answer in (send(app, "one", pace=unknown, model="opus"), app.post("/api/chat", json={"do": "pace", "pace": unknown})):
-            assert answer.status_code == 400 and answer.json()["error"] == "pace is quick, normal", unknown
+            assert answer.status_code == 400 and answer.json()["error"] == "pace is quick, normal, detailed", unknown
     state = app.get("/api/chat").json()
     assert state["messages"] == [] and state["pace"] == "quick" and state["model"] == "sonnet"
+
+
+# ---------------------------------------------------------------- Detailed: rounds until the model was looked at (spec 0050)
+
+HALVES = "You did not look for half painted parts yet. Use find_half_painted. Not all it lists is wrong: a part can hold two things."
+
+
+def round_text(number, *open_lines):
+    return (f"[Round {number}, from the app, not from him. {' '.join(open_lines)} Keep the colours. "
+            "Then answer him again, about the whole job, in the same way.]")
+
+
+def looked_line(percent):
+    return f"You looked at {percent}% of the surface up close. Go on with inspect until left is 0, and repair what you see."
+
+
+def painting(monkeypatch, app, *paints):
+    """Every start of the agent paints: the first start with the first of ``paints``, and so on; the last one stays."""
+    start, starts = chats.Claude.start, []
+
+    def painted(self, *arguments):
+        process = start(self, *arguments)
+        if paints:
+            paints[min(len(starts), len(paints) - 1)](app.session)
+        starts.append((process, set(app.session.toured)))
+        return process
+
+    monkeypatch.setattr(chats.Claude, "start", painted)
+    return starts
+
+
+def measuring(monkeypatch, app, *rows, also=None):
+    """``Session.care`` gives these (looked, bare), one per measurement; the last one stays."""
+    asked = []
+
+    def care():
+        looked, bare = rows[min(len(asked), len(rows) - 1)]
+        message = app.talk.messages[-1]
+        asked.append((app.talk.busy, message["state"], message.get("step")))
+        if also:
+            also()
+        return {"looked": looked, "left": 0 if looked >= 100 else 5, "bare": bare}
+
+    monkeypatch.setattr(app.session, "care", care, raising=False)
+    return asked
+
+
+def part(share, color=2):
+    """Paint about this share of the cube."""
+
+    def paint_it(session):
+        mask = np.zeros(len(session.paint.states), bool)
+        mask[: round(share * len(mask))] = True
+        session._commit("part", color, [session.paint.fill_change(mask, color)])
+
+    return paint_it
+
+
+def whole(app, text="", **more):
+    return send(app, text, whole=True, **more)
+
+
+def in_the_rounds(app, tmp_path, what):
+    (tmp_path / "told.jsonl.rounds").write_text(what, encoding="utf-8")
+
+
+def done(app):
+    state = wait(app)
+    return state, state["messages"][-1]
+
+
+def test_finish_in_detail(app, monkeypatch):
+    starts = painting(monkeypatch, app, part(0.6))
+    send(app, "a draft", pace="quick"), wait(app)
+    assert done(app)[1]["painted"] is True
+    app.session.tour, app.session.toured = (10.0, [{"covered": 1.0}], np.zeros(48, int)), {0}
+    measuring(monkeypatch, app, (97.0, 0.0))
+    whole(app, pace="nonsense")  # a pace that is given too is ignored
+    state, answer = done(app)
+    told = said(app, 1)
+    assert told.startswith(f"[{chats.DETAILED_NOTE} {chats.WHOLE_NOTE}]\n") and told.endswith("Finish this in detail.")
+    assert "--resume" in app.told()[1]["arguments"]
+    assert state["pace"] == "quick" and state["messages"][-2]["text"] == "Finish this in detail."
+    assert [m["pace"] for m in state["messages"][-2:]] == ["detailed", "detailed"]
+    assert starts[1][1] == set()  # a new tour when the agent starts
+
+
+def test_the_detailed_pace_tells_what_he_asked_only(app, monkeypatch):
+    painting(monkeypatch, app)
+    send(app, "make it red", pace="detailed"), wait(app)
+    assert said(app).startswith(f"[{chats.DETAILED_NOTE} {chats.THING_NOTE}]\n") and said(app).endswith("make it red")
+    send(app, "two", pace="detailed"), wait(app)
+    send(app, "three", pace="normal"), wait(app)
+    assert said(app).startswith(f"[{chats.NORMAL_NOTE}]\n")
+    send(app, "four", pace="normal"), wait(app)
+    assert said(app).endswith("four") and "Pace:" not in said(app)
+
+
+def test_normal_after_finish_in_detail_is_told(app, monkeypatch):
+    painting(monkeypatch, app)
+    whole(app), wait(app)
+    send(app, "a belt"), wait(app)
+    assert said(app).startswith(f"[{chats.NORMAL_NOTE}]\n")
+
+
+def test_rounds_until_it_is_good(app, monkeypatch):
+    starts = painting(monkeypatch, app, part(0.6))
+    asked = measuring(monkeypatch, app, (0.0, 0.0), (60.0, 0.0), (97.0, 0.0))
+    whole(app)
+    state, answer = done(app)
+    assert len(starts) == 3 and len(app.told()) == 3
+    assert said(app, 1) == round_text(2, looked_line(0), HALVES)
+    assert said(app, 2) == round_text(3, looked_line(60))
+    assert all("--resume" in t["arguments"] for t in app.told()[1:])
+    assert answer["rounds"] == 3 and answer["looked"] == 97.0 and answer["bare"] == 0.0 and "limit" not in answer
+    assert answer["state"] == "done" and answer["steps"] == 3 and answer["text"] == "Done, #FF0000."
+    assert len(state["messages"]) == 2
+    assert asked == [(True, "working", "Measuring")] * 3
+
+
+def test_the_step_names_the_round(app, monkeypatch, tmp_path):
+    painting(monkeypatch, app)
+    measuring(monkeypatch, app, (0.0, 0.0))
+    in_the_rounds(app, tmp_path, "call_inspect wait")
+    whole(app)
+    for _ in range(200):
+        state = app.get("/api/chat").json()
+        if state["messages"][-1].get("step") == "Round 2: Checking up close":
+            break
+        time.sleep(0.05)
+    assert state["messages"][-1]["step"] == "Round 2: Checking up close" and state["busy"]
+
+
+def test_good_at_once_ends_it(app, monkeypatch, tmp_path):
+    starts = painting(monkeypatch, app)
+    measuring(monkeypatch, app, (97.0, 0.2))
+    (tmp_path / "told.jsonl.all").write_text("call_find_half_painted", encoding="utf-8")
+    whole(app)
+    answer = done(app)[1]
+    assert len(starts) == 1 and answer["rounds"] == 1 and answer["looked"] == 97.0 and "limit" not in answer
+
+
+def test_bare_surface_is_told_once(app, monkeypatch):
+    starts = painting(monkeypatch, app)
+    measuring(monkeypatch, app, (97.0, 12.0))
+    whole(app)
+    answer = done(app)[1]
+    assert len(starts) == 2 and said(app, 1) == round_text(2, "12.0% of the surface has no paint. Paint it, or leave it when it is meant to be bare.", HALVES)
+    assert answer["rounds"] == 2 and answer["bare"] == 12.0 and "limit" not in answer
+
+
+def test_no_progress_ends_it(app, monkeypatch):
+    starts = painting(monkeypatch, app)
+    measuring(monkeypatch, app, (40.0, 0.0), (40.5, 0.0))
+    whole(app)
+    answer = done(app)[1]
+    assert len(starts) == 2 and answer["looked"] == 40.5 and "limit" not in answer
+
+
+def test_all_looked_at_is_not_told_again(app, monkeypatch):
+    """With left 0 there is nothing to go on with, also below 95 percent."""
+    starts = painting(monkeypatch, app)
+    monkeypatch.setattr(app.session, "care", lambda: {"looked": 90.0, "left": 0, "bare": 0.0}, raising=False)
+    whole(app)
+    assert done(app)[1]["looked"] == 90.0 and len(starts) == 2 and said(app, 1) == round_text(2, HALVES)
+
+
+def test_the_limits(app, monkeypatch):
+    starts = painting(monkeypatch, app)
+    measuring(monkeypatch, app, *[(x, 0.0) for x in (10.0, 20.0, 30.0, 40.0, 50.0)])
+    whole(app)
+    answer = done(app)[1]
+    assert len(starts) == 5 and answer["rounds"] == 5 and answer["limit"] == "rounds" and answer["looked"] == 50.0
+    assert said(app, 4).startswith("[Round 5, ")
+
+
+def test_no_round_after_twenty_minutes(app, monkeypatch):
+    starts = painting(monkeypatch, app)
+
+    def late():
+        app.talk.messages[-1]["started"] -= 21 * 60
+
+    measuring(monkeypatch, app, (10.0, 0.0), also=late)
+    whole(app)
+    answer = done(app)[1]
+    assert len(starts) == 1 and answer["rounds"] == 1 and answer["limit"] == "time" and answer["seconds"] >= 1260
+
+
+def test_twenty_minutes_and_nothing_open_is_no_limit(app, monkeypatch, tmp_path):
+    painting(monkeypatch, app)
+    (tmp_path / "told.jsonl.all").write_text("call_find_half_painted", encoding="utf-8")
+
+    def late():
+        app.talk.messages[-1]["started"] -= 21 * 60
+
+    measuring(monkeypatch, app, (99.0, 0.0), also=late)
+    whole(app)
+    assert "limit" not in done(app)[1]
+
+
+def test_stop_between_rounds(app, monkeypatch):
+    starts, go, measured = painting(monkeypatch, app), threading.Event(), threading.Event()
+    measuring(monkeypatch, app, (10.0, 0.0), also=lambda: (measured.set(), go.wait(20)))
+    whole(app)
+    assert measured.wait(20)
+    assert app.post("/api/chat", json={"do": "stop"}).json() == {"stopped": True}
+    assert "Still working" in send(app, "at once").json()["error"]  # until the old job has ended
+    go.set()
+    answer = done(app)[1]
+    assert len(starts) == 1 and answer["state"] == "stopped" and answer["text"].startswith("Stopped.")
+    assert "looked" not in answer and "limit" not in answer and answer["rounds"] == 1
+    send(app, "two"), wait(app)
+    state, answer = done(app)
+    assert len(starts) == 2 and answer["state"] == "done" and len(state["messages"]) == 4 and "rounds" not in answer
+
+
+def test_stop_during_a_round(app, monkeypatch, tmp_path):
+    starts = painting(monkeypatch, app)
+    measuring(monkeypatch, app, (10.0, 0.0))
+    in_the_rounds(app, tmp_path, "wait")
+    whole(app)
+    for _ in range(200):
+        if app.get("/api/chat").json()["messages"][-1].get("step") == "Round 2: Painting":
+            break
+        time.sleep(0.05)
+    app.post("/api/chat", json={"do": "stop"})
+    answer = done(app)[1]
+    assert answer["state"] == "stopped" and len(starts) == 2 and "limit" not in answer
+    assert starts[1][0].wait(10) != 0
+
+
+def test_stop_at_the_moment_a_round_starts(app, monkeypatch, tmp_path):
+    starts = painting(monkeypatch, app)
+    measuring(monkeypatch, app, (10.0, 0.0))
+    in_the_rounds(app, tmp_path, "wait")
+    painted = chats.Claude.start
+
+    def stopped_meanwhile(self, *arguments):
+        process = painted(self, *arguments)
+        if len(starts) == 2:
+            threading.Thread(target=app.talk.stop, daemon=True).start()
+            time.sleep(0.3)  # the other thread gets as far as it can
+        return process
+
+    monkeypatch.setattr(chats.Claude, "start", stopped_meanwhile)
+    whole(app)
+    answer = done(app)[1]  # would take a minute when the new round was not ended
+    assert answer["state"] == "stopped" and len(starts) == 2
+
+
+def test_another_project_during_a_job(app, monkeypatch, tmp_path):
+    other = write_project3(tmp_path / "b.3mf", [cube()])
+    starts = painting(monkeypatch, app)
+    measured = threading.Event()
+    measuring(monkeypatch, app, (10.0, 0.0), also=lambda: (app.session.open(other), measured.set()))  # not by the page: nobody stops
+    whole(app)
+    assert measured.wait(20)
+    for _ in range(100):  # the page does not ask meanwhile: the job itself has to notice
+        if not any(t.name.startswith("paintpilot-job") for t in threading.enumerate()):
+            break
+        time.sleep(0.05)
+    state = app.get("/api/chat").json()
+    assert len(starts) == 1 and state["messages"] == [] and not state["busy"]
+
+
+def test_all_rounds_are_taken_back_at_once(app, monkeypatch):
+    s = app.session
+    s.fill_all(1)
+    before = look_of(s)
+
+    def recoloured(session):
+        session.fill_all(4)
+        session.set_toolhead_color(1, "#123456")
+
+    painting(monkeypatch, app, lambda x: x.fill_all(2), lambda x: x.fill_all(3), recoloured)
+    measuring(monkeypatch, app, (10.0, 0.0), (20.0, 0.0), (99.0, 0.0))
+    whole(app)
+    state = done(app)[0]
+    assert set(s.paint.states) == {4} and len(state["messages"]) == 2
+    app.post("/api/chat", json={"do": "back", "message": 1})
+    assert look_of(s) == before
+
+
+def test_a_small_thing_gets_one_extra_round(app, monkeypatch):
+    starts = painting(monkeypatch, app, part(0.1))
+    asked = measuring(monkeypatch, app, (10.0, 50.0))
+    send(app, "make the belt brown", pace="detailed")
+    answer = done(app)[1]
+    assert len(starts) == 2 and said(app, 1) == f"[{chats.AGAIN_NOTE}]" and asked == []
+    assert answer["rounds"] == 2 and "looked" not in answer and "bare" not in answer and "limit" not in answer
+
+
+def test_no_extra_round_after_twenty_minutes(app, monkeypatch):
+    def slow(session):
+        part(0.1)(session)
+
+    starts = painting(monkeypatch, app, slow)
+    read = chats.Chat._read
+
+    def late(self, process, answer, *more):
+        result = read(self, process, answer, *more)
+        answer["started"] -= 21 * 60
+        return result
+
+    monkeypatch.setattr(chats.Chat, "_read", late)
+    send(app, "make the belt brown", pace="detailed")
+    answer = done(app)[1]
+    assert len(starts) == 1 and answer["rounds"] == 1 and "limit" not in answer
+
+
+@pytest.mark.parametrize("first, what", [(part(0.6), ""), (part(0.1), "call_inspect")])
+def test_what_makes_it_the_whole_model(app, monkeypatch, tmp_path, first, what):
+    painting(monkeypatch, app, first)
+    asked = measuring(monkeypatch, app, (97.0, 0.0))
+    (tmp_path / "told.jsonl.all").write_text(what + " call_find_half_painted", encoding="utf-8")
+    send(app, "paint it", pace="detailed")
+    answer = done(app)[1]
+    assert asked and answer["looked"] == 97.0 and answer["rounds"] == 1
+
+
+def test_the_whole_model_is_decided_once(app, monkeypatch):
+    starts = painting(monkeypatch, app, part(0.1), part(0.9, color=3))
+    asked = measuring(monkeypatch, app, (10.0, 0.0))
+    send(app, "a small thing", pace="detailed")
+    assert done(app)[1]["rounds"] == 2 and len(starts) == 2 and asked == []
+
+
+@pytest.mark.parametrize("what", ["", "call_inspect"])
+def test_a_question_gets_no_round(app, monkeypatch, tmp_path, what):
+    starts = painting(monkeypatch, app)
+    (tmp_path / "told.jsonl.all").write_text(what, encoding="utf-8")
+    asked = measuring(monkeypatch, app, (10.0, 0.0))
+    send(app, "what would you do?", pace="detailed")
+    answer = done(app)[1]
+    assert len(starts) == 1 and asked == [] and answer["rounds"] == 1 and answer["painted"] is False
+
+
+def test_other_paces_get_no_round(app, monkeypatch):
+    starts = painting(monkeypatch, app, part(0.9), lambda x: None)
+    for pace in ("quick", "normal"):
+        send(app, "paint", pace=pace)
+        answer = done(app)[1]
+        assert "rounds" not in answer and answer["painted"] is (pace == "quick")
+    assert len(starts) == 2
+
+
+def test_a_round_that_fails(app, monkeypatch, tmp_path):
+    starts = painting(monkeypatch, app, part(0.6), part(0.9, color=3))
+    asked = measuring(monkeypatch, app, (10.0, 0.0), (33.0, 0.0))
+    in_the_rounds(app, tmp_path, "break")
+    whole(app)
+    answer = done(app)[1]
+    assert len(starts) == 2 and answer["state"] == "done" and answer["text"] == "Done, #FF0000."
+    assert answer["limit"] == "trouble" and answer["rounds"] == 1 and answer["looked"] == 33.0 and len(asked) == 2
+    assert (app.session.paint.states == 3).sum() == round(0.9 * 48)
+
+
+def test_a_round_that_cannot_start(app, monkeypatch):
+    starts = painting(monkeypatch, app)
+    measuring(monkeypatch, app, (10.0, 0.0))
+    painted = chats.Claude.start
+
+    def gone(self, *arguments):
+        if starts:
+            raise OSError("gone")
+        return painted(self, *arguments)
+
+    monkeypatch.setattr(chats.Claude, "start", gone)
+    whole(app)
+    answer = done(app)[1]
+    assert answer["state"] == "done" and answer["limit"] == "trouble" and answer["rounds"] == 1
+
+
+def test_a_measurement_that_fails_does_not_hang_the_chat(app, monkeypatch):
+    painting(monkeypatch, app)
+
+    def broken():
+        raise ValueError("no")
+
+    monkeypatch.setattr(app.session, "care", broken, raising=False)
+    whole(app)
+    answer = done(app)[1]
+    assert answer["state"] == "done" and answer["rounds"] == 1 and "looked" not in answer and "limit" not in answer
+
+
+def test_a_first_round_that_fails(app, monkeypatch, tmp_path):
+    starts = painting(monkeypatch, app)
+    (tmp_path / "told.jsonl.all").write_text("break", encoding="utf-8")
+    whole(app)
+    answer = done(app)[1]
+    assert answer["state"] == "failed" and len(starts) == 1 and "rounds" not in answer
+
+
+def test_a_conversation_lost_between_rounds(app, monkeypatch, tmp_path):
+    starts = painting(monkeypatch, app, part(0.6))
+    measuring(monkeypatch, app, (10.0, 0.0), (99.0, 0.0))
+    in_the_rounds(app, tmp_path, "lost")
+    whole(app, "finish the chest")
+    answer = done(app)[1]
+    assert len(starts) == 3 and answer["state"] == "done" and answer["rounds"] == 2 and "limit" not in answer
+    again = app.told()[-1]
+    assert "--resume" not in again["arguments"]
+    told = again["content"][-1]["text"]
+    assert "He: finish the chest" in told and "You: Done, #FF0000." in told
+    assert f"[{chats.DETAILED_NOTE} {chats.WHOLE_NOTE}]" in told and told.endswith(round_text(2, looked_line(10), HALVES))
+
+
+def test_the_check_and_the_names_run_once_after_all_rounds(app, monkeypatch):
+    painting(monkeypatch, app, lambda x: x.fill_all(2), lambda x: x.fill_all(3))
+    measuring(monkeypatch, app, (10.0, 0.0), (99.0, 0.0))
+    seen = []
+    monkeypatch.setattr(app.session, "check", lambda **before: seen.append((before["operation"], set(app.session.paint.states.tolist()))) or {"repaired": 1, "doubts": []})
+    monkeypatch.setattr(app.session, "name_painted", lambda operation: seen.append(operation))
+    whole(app)
+    answer = done(app)[1]
+    assert seen == [0, (0, {3})] and answer["repaired"] == 1
+
+
+def test_one_point_more_is_progress():
+    """The percentages have one decimal: 40.3 to 41.3 is 1.0 more, also for the computer."""
+    care = {"looked": 41.3, "left": 5, "bare": 0.0}
+    assert chats._still_open(care, 40.3, {"find_half_painted"}, set())
+    assert not chats._still_open(care, 40.4, {"find_half_painted"}, set())
+    assert not chats._still_open({**care, "looked": 95.0, "bare": 0.5}, None, {"find_half_painted"}, set())
+
+
+def test_a_round_that_cannot_be_followed_does_not_hang_the_chat(app, monkeypatch, tmp_path):
+    starts = painting(monkeypatch, app)
+    measuring(monkeypatch, app, (10.0, 0.0))
+    in_the_rounds(app, tmp_path, "wait")
+    read, reads = chats.Chat._read, []
+
+    def broken(self, *arguments):
+        reads.append(1)
+        if len(reads) == 2:
+            raise KeyError("message")  # an event of a shape that was not expected
+        return read(self, *arguments)
+
+    monkeypatch.setattr(chats.Chat, "_read", broken)
+    whole(app)
+    answer = done(app)[1]
+    assert answer["state"] == "done" and answer["limit"] == "trouble" and answer["rounds"] == 1
+    assert starts[1][0].wait(10) != 0  # not left behind

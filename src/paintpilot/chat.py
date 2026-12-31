@@ -61,7 +61,12 @@ sees your paint appear. Everything below about the tools applies; these rules co
 PLAYED = "The user played a recorded answer. You did not paint that yourself. Look at the model before you go on."
 BUSY = "Still working on your last message. Wait, or stop it."
 MODELS = {"sonnet": "Sonnet", "opus": "Opus", "haiku": "Haiku"}
-PACES = {"quick": "Quick", "normal": "Normal"}
+PACES = {"quick": "Quick", "normal": "Normal", "detailed": "Detailed"}
+# In the pace Detailed one message is worked on in rounds, until the model was looked at or one of these is reached.
+ROUNDS = 4  # extra rounds after the first
+MINUTES = 20  # after this no new round starts
+LOOKED = 95.0  # percent of the visible surface, up close
+BARE = 0.5  # percent of the surface without paint
 # The pace goes with a message, not in the rules: Claude Code keeps the system prompt of the first message of a conversation.
 QUICK_NOTE = (
     "Pace: quick. He wants a first impression, fast. For this message, this replaces the rule to look from two sides and step 6 of the instructions. "
@@ -72,6 +77,16 @@ QUICK_NOTE = (
     "Use the loaded filaments: plain ones for large surfaces, mixes of them only for details, as the instructions say. Only when the model has no paint at all may you change toolhead colours; then say which filament goes in which toolhead."
 )
 NORMAL_NOTE = "Pace: normal. The usual rules count again, also those for looking and checking."
+DETAILED_NOTE = (
+    "Pace: detailed. He wants a finished result, ready to print, and gives you the time. Zoom in until the thing fills the picture, look at it from all sides, also from above and below and behind other parts, "
+    "and repair borders, gaps, ends and backs. Look again after every repair."
+)
+WHOLE_NOTE = (
+    "This is about the whole model. Keep the colours and the named things that are there, also paint that he made by hand: refine, do not start over, and do not change the filaments. Do step 6 of the instructions completely, "
+    "with the tools for the whole model. The app measures how much of the surface you looked at with inspect and sends you back when it is too little."
+)
+THING_NOTE = "Only what he asks for: do not touch other things. Use inspect only when he asks for the whole model."
+AGAIN_NOTE = "Round 2, from the app, not from him. Look once more at everything you painted for his last message, up close and from all sides, and repair what is not right. Do not touch other things. Then answer him again, about the whole job, in the same way."
 # The project belongs to the viewer: the agent must not swap it under the user.
 NOT_ALLOWED = ("open_project", "study_picture", "create_project", "list_printers", "import_v2_paint", "slice_check")
 STEPS = {
@@ -103,6 +118,24 @@ def _small(data: bytes) -> str:
     out = io.BytesIO()
     picture.save(out, "JPEG", quality=80)
     return "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode()
+
+
+def _good(result: dict | None) -> bool:
+    return result is not None and not result.get("is_error")
+
+
+def _still_open(care: dict, looked_before: float | None, called: set, told: set) -> list[str]:
+    """What the next round of a job for the whole model has to do. ``told`` keeps what is said only once."""
+    lines = []
+    if care["looked"] < LOOKED and care["left"] != 0 and (looked_before is None or round(care["looked"] - looked_before, 1) >= 1.0):
+        lines.append(f"You looked at {care['looked']:.0f}% of the surface up close. Go on with inspect until left is 0, and repair what you see.")
+    if care["bare"] > BARE and "bare" not in told:
+        told.add("bare")
+        lines.append(f"{care['bare']:.1f}% of the surface has no paint. Paint it, or leave it when it is meant to be bare.")
+    if "find_half_painted" not in called and "halves" not in told:
+        told.add("halves")
+        lines.append("You did not look for half painted parts yet. Use find_half_painted. Not all it lists is wrong: a part can hold two things.")
+    return lines
 
 
 def _block(data: bytes) -> dict:
@@ -278,22 +311,24 @@ class Chat:
             return {"pace": pace}
 
     def send(self, text: str, spots: list[dict], camera, model: str | None = None, pictures: list[str] = (), look: str | None = None,
-             pace: str | None = None) -> dict:
+             pace: str | None = None, whole: bool = False) -> dict:
+        """With ``whole`` the message is a detailed one about the whole model, and the pace of the project stays."""
         text = text.strip()
         with self.lock:
             self._follow_project()
             if self.busy:
                 raise PaintError(BUSY)
-            if not text and not spots and not pictures and not look:
+            if not whole and not text and not spots and not pictures and not look:
                 raise PaintError("Type what you want, or mark a spot.")
-            text = text or (f"Paint this model in the look {look}." if look else "Paint it like this picture." if pictures else "Fix this.")
+            text = text or ("Finish this in detail." if whole else f"Paint this model in the look {look}." if look else "Paint it like this picture." if pictures else "Fix this.")
             given = [_picture(p) for p in pictures[:4]]
             self.session._need_project()
             if model and model not in MODELS:
                 raise PaintError(f"model is {', '.join(MODELS)}")
-            if pace is not None:
+            if pace is not None and not whole:
                 self._known_pace(pace)
-            self.model, self.pace = model or self.model, pace or self.pace
+            self.model, self.pace = model or self.model, self.pace if whole else pace or self.pace
+            now = "detailed" if whole else self.pace  # of this message
             with self.session.lock:
                 before = {**self.session.moment(), "operation": self.session.operations}
                 extra = ""
@@ -301,20 +336,22 @@ class Chat:
                     extra, shown = library.use_look(self.session, look)
                     given = [_picture(p) for p in shown] + given
                 try:
-                    content = self._content(text, spots, camera, given, extra, self.pace)
+                    content = self._content(text, spots, camera, given, extra, now, whole)
+                    if now == "detailed":
+                        self.session.begin_tour()  # what was looked at for an earlier job does not count
                     process = self.agent.start(content, self.tools_at, self.model, self.conversation)
                 except Exception:
                     self.session.restore(**before)
                     raise
             number = len(self.messages) + 1
             self.messages.append({"id": number, "who": "you", "text": text, "spots": spots, "before": before, "back": False,
-                                  "pictures": [_small(p) for p in given], "pace": self.pace})
-            answer = {"id": number + 1, "who": "paintpilot", "text": "", "steps": 0, "step": "Thinking", "state": "working", "started": time.time(), "pace": self.pace}
+                                  "pictures": [_small(p) for p in given], "pace": now})
+            answer = {"id": number + 1, "who": "paintpilot", "text": "", "steps": 0, "step": "Thinking", "state": "working", "started": time.time(), "pace": now}
             self.messages.append(answer)
             self.running, self.busy = process, True
             self.notes = []
             self._changed()
-        threading.Thread(target=self._work, args=(process, answer, content, before), daemon=True).start()
+        threading.Thread(target=self._work, args=(process, answer, content, before, whole), name=f"paintpilot-job-{number}", daemon=True).start()
         return {"sent": number}
 
     def play(self, step: int) -> dict:
@@ -343,7 +380,8 @@ class Chat:
             self._changed()
             return {"played": number}
 
-    def _content(self, text: str, spots: list[dict], camera, given: list[bytes] = (), extra: str = "", pace: str = "normal") -> list[dict]:
+    def _content(self, text: str, spots: list[dict], camera, given: list[bytes] = (), extra: str = "", pace: str = "normal",
+                 whole: bool = False) -> list[dict]:
         session = self.session
         by_hand = [o for o in session.done if o.number > self.seen_operation]
         notes = list(self.notes)
@@ -354,6 +392,8 @@ class Chat:
             notes.append("The user undid some of your last steps by hand.")
         if pace == "quick":
             notes.insert(0, QUICK_NOTE)
+        elif pace == "detailed":
+            notes.insert(0, f"{DETAILED_NOTE} {WHOLE_NOTE if whole else THING_NOTE}")
         elif next((m["pace"] for m in reversed(self.messages) if m["who"] == "you" and "pace" in m), pace) != pace:
             notes.insert(0, NORMAL_NOTE)
         lines = [f"[{n}]" for n in notes]
@@ -378,13 +418,34 @@ class Chat:
 
     # ------------------------------------------------------------ the answer
 
-    def _work(self, process: subprocess.Popen, answer: dict, content: list[dict], before: dict) -> None:
-        result = self._read(process, answer)
-        error = "" if result and not result.get("is_error") else f"{(result or {}).get('result') or (result or {}).get('errors') or ''} {self._why(process)}"
-        if "No conversation found" in error and answer["state"] == "working" and not answer["steps"]:
-            # Claude Code forgets old conversations. Tell a new one what was said.
-            said = "\n".join(f"{'He' if m['who'] == 'you' else 'You'}: {m['text'][:400]}" for m in self.messages[-14:-2] if m["text"])
-            content = [*content[:-1], {"type": "text", "text": f"[What you two said before, about this model:\n{said}]\n{content[-1]['text']}"}]
+    def _work(self, process: subprocess.Popen, answer: dict, content: list[dict], before: dict, whole: bool) -> None:
+        called: set[str] = set()  # the tools the agent used in this job
+        process, result = self._run(process, answer, content, called, lambda: self.messages[-14:-2])
+        rounds: dict = {}  # what a detailed answer tells about them
+        if answer["pace"] == "detailed" and _good(result):
+            process, result, rounds = self._go_on(process, answer, before, whole, result, called)
+        found = {}
+        if _good(result) and self.checking and answer["state"] == "working" and self.session.operations > before["operation"]:
+            with self.lock:
+                answer["step"] = "Checking for missed bits"
+                self._changed()
+            try:
+                self.session.name_painted(before["operation"])
+                found = self.session.check(**before)
+            except Exception as trouble:  # the work itself is fine, so it must not get lost over this
+                print(f"PaintPilot: the check failed: {trouble!r}", file=sys.stderr)
+        self._finish(process, answer, result, found, before, rounds)
+
+    def _run(self, process: subprocess.Popen, answer: dict, content: list[dict], called: set, earlier, head: str = "",
+             prefix: str = "") -> tuple[subprocess.Popen, dict | None]:
+        """Follow one run to its end. When Claude Code forgot the conversation, a new one is told what was said:
+        the messages that ``earlier`` gives, and ``head`` before the text of this run."""
+        steps = answer["steps"]
+        result = self._read(process, answer, called, prefix)
+        error = "" if _good(result) else f"{(result or {}).get('result') or (result or {}).get('errors') or ''} {self._why(process)}"
+        if "No conversation found" in error and answer["state"] == "working" and answer["steps"] == steps:
+            said = "\n".join(f"{'He' if m['who'] == 'you' else 'You'}: {m['text'][:400]}" for m in earlier() if m["text"])
+            content = [*content[:-1], {"type": "text", "text": f"[What you two said before, about this model:\n{said}]\n{head}{content[-1]['text']}"}]
             with self.lock:
                 try:
                     if answer["state"] != "working":
@@ -395,27 +456,105 @@ class Chat:
                     self.conversation = None
                 except (PaintError, OSError):
                     pass  # the old run says what went wrong
-            result = self._read(process, answer)
-        good = result is not None and not result.get("is_error")
-        found = {}
-        if good and self.checking and answer["state"] == "working" and self.session.operations > before["operation"]:
-            with self.lock:
-                answer["step"] = "Checking for missed bits"
-                self._changed()
-            try:
-                self.session.name_painted(before["operation"])
-                found = self.session.check(**before)
-            except Exception as trouble:  # the work itself is fine, so it must not get lost over this
-                print(f"PaintPilot: the check failed: {trouble!r}", file=sys.stderr)
-        self._finish(process, answer, result, found)
+            result = self._read(process, answer, called, prefix)
+        return process, result
 
-    def _finish(self, process: subprocess.Popen, answer: dict, result: dict | None, found: dict) -> None:
+    def _go_on(self, process: subprocess.Popen, answer: dict, before: dict, whole: bool, result: dict,
+               called: set) -> tuple[subprocess.Popen, dict, dict]:
+        """Detailed: more rounds until the work is good or a limit is reached. Gives the last run, the result of the
+        last good round, and what the answer tells about the rounds."""
+        head = f"[{DETAILED_NOTE} {WHOLE_NOTE if whole else THING_NOTE}]\n"
+        tells, told, entire = {"rounds": 1}, set(), False
+        try:
+            if not whole and self.session.operations <= before["operation"]:
+                return process, result, tells  # a question or a plan
+            entire = whole or "inspect" in called or self.session.repainted(**before) > 0.5  # decided once
+            while answer["state"] == "working":
+                number = tells["rounds"] + 1
+                if entire:
+                    looked_before = tells.get("looked")
+                    lines = _still_open(self._measure(answer, tells), looked_before, called, told)
+                    if not lines:
+                        break
+                    if number > 1 + ROUNDS:
+                        tells["limit"] = "rounds"
+                        break
+                    prompt = (f"[Round {number}, from the app, not from him. {' '.join(lines)} Keep the colours. "
+                              "Then answer him again, about the whole job, in the same way.]")
+                elif number > 2:
+                    break
+                else:
+                    prompt = f"[{AGAIN_NOTE}]"
+                if time.time() - answer["started"] >= MINUTES * 60:
+                    if entire:
+                        tells["limit"] = "time"
+                    break
+                again = None
+                try:
+                    started = self._next_round(answer, prompt, number)
+                    if started is None:
+                        break  # he stopped it
+                    process, again = self._run(started, answer, [{"type": "text", "text": prompt}], called,
+                                               lambda: [*self.messages[-13:-1], {"who": "paintpilot", "text": result.get("result") or ""}],
+                                               head, f"Round {number}: ")
+                except Exception as trouble:
+                    print(f"PaintPilot: round {number} failed: {trouble!r}", file=sys.stderr)
+                    process = self._end_run(answer, process)
+                if not _good(again):
+                    if answer["state"] == "working":
+                        tells["limit"] = "trouble"
+                        if entire:
+                            self._measure(answer, tells)  # the failed round may have painted
+                    break
+                result = again
+                tells["rounds"] = number
+        except Exception as trouble:  # the work so far is fine, and the chat must not stay busy
+            print(f"PaintPilot: the rounds ended early: {trouble!r}", file=sys.stderr)
+        return process, result, tells
+
+    def _measure(self, answer: dict, tells: dict) -> dict:
+        """What was looked at and what is bare, also kept for the answer. Without ``self.lock``, so that Stop works."""
+        with self.lock:
+            if answer["state"] == "working":
+                answer["step"] = "Measuring"
+                self._changed()
+        care = self.session.care()
+        tells.update(looked=care["looked"], bare=care["bare"])
+        return care
+
+    def _end_run(self, answer: dict, process: subprocess.Popen) -> subprocess.Popen:
+        """After a run that could not be followed to its end: end it, and give it to ``_finish``."""
+        with self.lock:
+            if self.running is not None and self.messages and self.messages[-1] is answer:  # still this job's
+                process = self.running
+                self.agent.stop(process)
+        process.wait()
+        return process
+
+    def _next_round(self, answer: dict, prompt: str, number: int) -> subprocess.Popen | None:
+        """Start a round, unless he stopped meanwhile or another project was opened. Under the lock, so that Stop
+        either comes first or ends the new run."""
+        with self.lock:
+            self._follow_project()
+            if answer["state"] != "working":
+                return None
+            again = self.agent.start([{"type": "text", "text": prompt}], self.tools_at, self.model, self.conversation)
+            self.agent.tidy(self.running)
+            self.running = again
+            answer["step"] = f"Round {number}: Thinking"
+            self._changed()
+            return again
+
+    def _finish(self, process: subprocess.Popen, answer: dict, result: dict | None, found: dict, before: dict, rounds: dict) -> None:
         with self.lock:
             stopped = answer["state"] == "stopped"
             answer["seconds"] = round(time.time() - answer.pop("started", time.time()))
             answer.pop("step", None)
+            answer["painted"] = self.session.operations > before["operation"]
+            # After Stop nothing was measured to the end, and no limit ended it.
+            answer.update({k: v for k, v in rounds.items() if k == "rounds"} if stopped else rounds)
             if not stopped:
-                good = result is not None and not result.get("is_error")
+                good = _good(result)
                 answer["state"] = "done" if good else "failed"
                 answer["text"] = (result or {}).get("result") or self._why(process)
                 answer["repaired"], answer["doubts"] = found.get("repaired", 0), found.get("doubts", [])
@@ -429,7 +568,7 @@ class Chat:
             self._changed()
         self.agent.tidy(process)
 
-    def _read(self, process: subprocess.Popen, answer: dict) -> dict | None:
+    def _read(self, process: subprocess.Popen, answer: dict, called: set, prefix: str = "") -> dict | None:
         """Follow one run of the agent to its end."""
         result = None
         for line in process.stdout:
@@ -443,8 +582,9 @@ class Chat:
                         if block.get("type") == "tool_use":
                             name = block["name"].rsplit("__", 1)[-1]
                             preview = isinstance(block.get("input"), dict) and block["input"].get("preview")
+                            called.add(name)
                             answer["steps"] += 1
-                            answer["step"] = STEPS.get(name, "Trying it out" if preview else "Painting")
+                            answer["step"] = prefix + STEPS.get(name, "Trying it out" if preview else "Painting")
                             self._changed()
                 elif event.get("type") == "result":
                     result = event

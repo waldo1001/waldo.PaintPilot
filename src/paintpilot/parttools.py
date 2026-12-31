@@ -513,6 +513,24 @@ class PartTools:
                 result["image"] = _sheet(pictures, 520)
             return result
 
+    def begin_tour(self) -> None:
+        """Nothing was looked at yet: a new job starts at 0. The planned close-ups stay."""
+        with self.lock:
+            self.toured = set()
+
+    def care(self) -> dict:
+        """What a detailed job is measured by: what was looked at up close, and what has no paint."""
+        with self.lock:
+            bare = next((row["percent"] for row in self.stats()["colors"] if row["color"] == 0), 0.0)
+            left = None if self.tour is None else len(self.tour[1]) - len(self.toured)
+            return {"looked": self.looked_at(), "left": left, "bare": bare}
+
+    def repainted(self, operation: int, colors: list[str], mixes: list[dict], later=()) -> float:
+        """Share of the surface, 0 to 1, on triangles that are painted differently than after ``operation``."""
+        with self.lock:
+            then = self.as_it_was(operation, colors, mixes, later)[0]
+            return float(self.mesh.areas[self.paint.states != then].sum() / self.mesh.areas.sum())
+
     def looked_at(self) -> float:
         """Share of the visible surface that ``inspect`` has shown."""
         if self.tour is None or not self.toured:
