@@ -362,7 +362,7 @@ async function refresh() {
   $('file').title = state.project.path;
   // Another model, perhaps opened in another tab: a message that waits for Claude Code was for the old one.
   // The pace is that of the project: while this one loads none is shown or sent, and the chat fills it in again.
-  if (state.mesh !== meshKey) { if (printed?.result) delete printed.result.file, delete printed.result.keep; $('pace').value = ''; chatVersion = null; awaiting = null; if (need?.what === 'claude') dismissNeed(); closeHand(); endSending(); spots = []; pictures = []; showSpots(); review = null; showReview(); compare(false); choices.forEach(dropLayer); choices = []; shownChoices = ''; say('Loading the model...'); await loadMesh(); meshKey = state.mesh; say(''); }
+  if (state.mesh !== meshKey) { if (printed?.result) delete printed.result.file, delete printed.result.keep; $('pace').value = ''; chatVersion = null; awaiting = null; if (need?.what === 'claude') dismissNeed(); closeHand(); endSending(sending); spots = []; pictures = []; showSpots(); review = null; showReview(); compare(false); choices.forEach(dropLayer); choices = []; shownChoices = ''; say('Loading the model...'); await loadMesh(); meshKey = state.mesh; say(''); }
   showExample(state);
   await loadPaint();
   lastLog = state.log; await loadOld(lastLog); await loadChoices(state.variations);
@@ -719,8 +719,9 @@ function startSending(body) {
   return message;
 }
 
-// Also when another model appears. A message that ends after that leaves the next one alone.
-function endSending(message = sending) {
+// Only the message that is named: another request of the chat names none. A message that ends after another model
+// appeared leaves the next one alone.
+function endSending(message) {
   if (!message || message !== sending) return;
   sending = null;
   $('talk').querySelectorAll('.sending').forEach((e) => e.remove());
