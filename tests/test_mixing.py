@@ -1,5 +1,6 @@
 import os
 
+import numpy as np
 import pytest
 from conftest import cube
 
@@ -62,3 +63,13 @@ def test_prusaslicer_tells_its_own_colours():
     colors = ["#FF0000", "#FFFF00", "#0000FF", "#FFFFFF", "#000000"]
     assert mixing.look_up(colors, [red_yellow])
     assert mixing.color_of(colors, red_yellow) == "#E34D00"  # read from a project saved by 3.0.0-beta1
+
+
+def test_the_best_plain_filament_is_always_named():
+    found = mixing.match(LOADED, "#7FCFB0", 1)
+    assert len(found["options"]) == 1 and len(found["options"][0]["parts"]) > 1  # the best one is a mix
+    off = mixing.distance(mixing.lab(LOADED), mixing.lab(["#7FCFB0"])[0])
+    plain = found["plain"]
+    assert plain["toolhead"] == int(np.argmin(off)) + 1 and plain["color"] == LOADED[plain["toolhead"] - 1]
+    assert plain["distance"] == round(float(off.min()), 1)
+    assert set(plain) == {"toolhead", "color", "distance", "fit", "compared_with_wanted"}

@@ -171,14 +171,19 @@ def match(colors: list[str], wanted: str, count: int = 5) -> dict:
             chosen.append(int(i))
         if len(chosen) == count:
             break
-    rows = []
-    for i in chosen:
-        row = {
-            "parts": [{"toolhead": t, "ratio": round(r, 2)} for t, r in options[i]], "color": shown[i], "distance": round(float(off[i]), 1),
+    def told(i: int) -> dict:
+        return {
+            "color": shown[i], "distance": round(float(off[i]), 1),
             "fit": "same" if off[i] < SAME else "close" if off[i] < CLOSE else "visibly off" if off[i] < NEAR else "another colour",
             "compared_with_wanted": difference(every[i], target),
         }
+
+    rows = []
+    for i in chosen:
+        row = {"parts": [{"toolhead": t, "ratio": round(r, 2)} for t, r in options[i]], **told(i)}
         if gap[i] > 45:
             row["note"] = "light and dark filament: may show as fine stripes"
         rows.append(row)
-    return {"wanted": "#" + wanted.lstrip("#").upper(), "colors_from": "PrusaSlicer" if exact else "own estimate", "options": rows}
+    single = int(np.argmin(off[:len(colors)]))  # the options start with the toolheads alone
+    return {"wanted": "#" + wanted.lstrip("#").upper(), "colors_from": "PrusaSlicer" if exact else "own estimate", "options": rows,
+            "plain": {"toolhead": single + 1, **told(single)}}

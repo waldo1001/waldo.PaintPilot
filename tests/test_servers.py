@@ -271,3 +271,18 @@ def test_a_drop_on_the_start_screen():
     assert f'<button id="openFirst">{button}<small>' in page
     assert "body.drop:not(.empty)::after" in page
     assert "body.drop::after" not in page
+
+
+def test_large_mixes_reach_the_ai_and_the_page(client):
+    session = client.session
+    session.fill_all(session.define_mix([(1, 0.5), (2, 0.5)])["id"])
+    told = anyio.run(mcp_server.build(session).call_tool, "paint_stats", {})
+    told = json.loads(told.content[0].text)
+    assert told["large_mixes"]["found"] == 1 and told["large_mixes"]["percent"] == 100.0
+    assert client.post("/api/op", json={"op": "large_mixes"}).json() == told["large_mixes"]
+
+
+def test_the_rules_keep_mixes_for_details():
+    rules = mcp_server.INSTRUCTIONS
+    assert "large_mixes in paint_stats" in rules and "150 mm2" in rules
+    assert "mixes for shades between them" not in rules

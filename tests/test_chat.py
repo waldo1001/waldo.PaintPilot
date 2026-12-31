@@ -595,3 +595,21 @@ def test_redo_and_undo_keep_colours_after_a_restart(chest):
     again = remembered(chest)
     again.undo()
     assert look_of(again) == by_hand
+
+
+def test_the_warning_about_mixes_is_in_the_answer(app, monkeypatch):
+    mixed = {"limit_mm2": 150.0, "found": 1, "mm2": 400.0, "percent": 16.7, "colors": [{"color": 6, "mm2": 400.0}]}
+    start = chats.Claude.start
+
+    def painting(self, *arguments):
+        process = start(self, *arguments)
+        app.session.fill_all(2 if app.session.paint.states[0] != 2 else 3)
+        return process
+
+    monkeypatch.setattr(chats.Claude, "start", painting)
+    monkeypatch.setattr(app.session, "check", lambda **_: {"repaired": 0, "doubts": [], "mixed": mixed})
+    send(app, "paint")
+    assert wait(app)["messages"][-1]["mixed"] == mixed
+    monkeypatch.setattr(app.session, "check", lambda **_: {"repaired": 0, "doubts": [], "mixed": None})
+    send(app, "paint again")
+    assert "mixed" not in wait(app)["messages"][-1]

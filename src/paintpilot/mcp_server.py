@@ -81,11 +81,16 @@ goes on which kind of thing. Then do the same on the rest, with only_over set to
 nothing the user painted changes. Check the borders of a few of your things beside a few of the user's.
 
 Colours:
+- A mix is printed as alternating layers. On a large area those show as stripes, however even it looks on the screen. So every large surface, such as
+  skin, clothes, a bag, a pole or a base, gets ONE plain toolhead: "plain" in match_color, or another toolhead that suits the thing better. Mixes are only for
+  details of less than 150 mm2, such as buttons, buckles and eyes. Tell the user when the plain colour differs from what he asked. Two large things
+  may get the same filament. Only when he asks for a mix on a large area himself, after you told him about the stripes, do you paint it.
+- Before you finish: large_mixes in paint_stats must be 0, except for what he chose himself.
 - When the user names a colour, or a colour is to become darker, lighter, warmer and so on: first turn the wish into #RRGGBB, as the
   thing should look, then call match_color. It knows what the loaded filaments can do, alone and mixed, as PrusaSlicer shows it.
   Never guess the shares of a mix yourself, and do not make mixes to try them out.
 - An option with a palette_number exists already: use that number. For another one call define_mix with its parts.
-- "same" or "close": use it. "visibly off" or "another colour": use the best one when it still serves the wish, and always tell the
+- "same" or "close": use it, a mix only on a detail. "visibly off" or "another colour": use the best one when it still serves the wish, and always tell the
   user in one sentence what is different and which filament would solve it. Never call a colour dark brown when it looks purple.
 - Another shade of something that is painted already: when its mix is used for nothing else, change that mix (define_mix with
   replace); the whole thing follows, and nothing is painted again. Otherwise make a new mix and recolour only that thing.
@@ -103,7 +108,7 @@ Three kinds of paint:
 
 Painting like a picture: study_picture shows it. The picture usually shows another object, so take over
 its colours and where they sit (large areas, accents, contrasts), not its shapes. First plan: at most as
-many filaments as there are toolheads, mixes for shades between them. Set the planned filament colours
+many filaments as there are toolheads, plain filaments for all large areas, mixes only for details. Set the planned filament colours
 with set_toolhead_color and tell the user which filament goes in which toolhead. Then paint from large
 to small. Leave the model unpainted at the start instead of using fill_all: grey then shows what you have not
 decided yet. Work through the model object by object with show_parts and fill_parts: "coarse" for large
@@ -230,7 +235,8 @@ def build(session: Session) -> MCPServer:
     @tool
     def match_color(color: Annotated[str, Field(description="The wanted colour, #RRGGBB")], count: Annotated[int, Field(ge=1, le=10)] = 4) -> str:
         """What the loaded filaments can do for a wanted colour: single toolheads and mixes of 2 or 3, best first, with the
-        colour PrusaSlicer shows for them and how it differs. Use this before every define_mix. Paints nothing."""
+        colour PrusaSlicer shows for them and how it differs. plain is the best single toolhead, for large areas. Use this before
+        every define_mix. Paints nothing."""
         return json.dumps(session.match_color(color, count))
 
     @tool
@@ -542,8 +548,8 @@ def build(session: Session) -> MCPServer:
 
     @tool
     def paint_stats() -> str:
-        """Area, share, facet count and height range per colour, and the list of operations."""
-        return json.dumps({**session.stats(), "operations": session.log()[-40:]})
+        """Area, share, facet count and height range per colour, large areas that are in a mix, and the list of operations."""
+        return json.dumps({**session.stats(), "large_mixes": session.large_mixes(), "operations": session.log()[-40:]})
 
     @tool
     def save_project(path: str | None = None, overwrite_newer: bool = False) -> str:

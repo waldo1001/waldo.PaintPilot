@@ -360,6 +360,7 @@ async function refresh() {
     look(c.azimuth, c.elevation, c.target, c.scale * Math.min(stage.clientWidth / c.width, stage.clientHeight / c.height));
   }
   version = state.version;
+  showMixed();  // the model changed
 }
 
 // ------------------------------------------------------------ the example
@@ -664,6 +665,7 @@ function turnTo(name) {
   for (const p of ['chat', 'hand', 'print']) $(p).hidden = name !== p;
   $('tabs').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.page === name));
   showHelp();
+  showMixed();
 }
 $('tabs').onclick = (e) => { if (e.target.dataset.page) turnTo(e.target.dataset.page); };
 
@@ -719,6 +721,7 @@ async function refreshChat() {
       } else {
         box.append(...withSwatches(m.text), element('small', {}, m.recorded ? `Recorded: with Claude this took ${m.seconds} s.` : `${m.seconds ?? 0} s, ${m.steps} steps`));
         if (m.repaired) box.append(element('small', {}, `Checked afterwards: ${m.repaired} missed ${m.repaired === 1 ? 'bit' : 'bits'} repaired`));
+        if (m.mixed && !m.back) box.append(element('small', {}, `${m.mixed.percent}% of the model is in large areas of mixed colour. They print as visible stripes. Ask for plain filaments there.`));
         if (m.doubts?.length && !m.back && !state.busy) box.append(element('button', { className: 'doubts', onclick: () => startReview(m.doubts, m.id) }, `Look at ${m.doubts.length} doubtful ${m.doubts.length === 1 ? 'place' : 'places'}`), ' ');
         if (!m.back && !state.busy && state.messages.find((y) => y.id === m.id - 1)?.can_go_back !== false) box.append(element('button', { title: 'Put the model back as it was before this message, later changes included', onclick: () => chat({ do: 'back', message: m.id - 1 }) }, 'Take this back'));
       }
@@ -966,6 +969,20 @@ async function showPrint(state) {
     ...(state.old ? [element('small', {}, 'The paint or the colours changed since. Check again for new numbers.')] : []));
 }
 $('slice').onclick = async () => showPrint(await (await fetch('/api/print', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).json());
+// Large areas in a mix: looked up while the Print tab is open, and again after every change of the model.
+let mixedAsked = 0;
+async function showMixed() {
+  if (page !== 'print' || sentences) return;
+  const mine = ++mixedAsked;
+  const found = await (await fetch('/api/op', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op: 'large_mixes' }) })).json();
+  if (mine !== mixedAsked || found.error) return;  // a later question is on its way, or no model is open
+  const colors = Object.fromEntries(palette.map((p) => [p.id, p.color]));
+  $('mixedFound').replaceChildren(...(found.found ? [
+    element('p', {}, `${found.found} ${found.found === 1 ? 'area' : 'areas'}, ${found.percent}% of the model. They print as visible stripes.`),
+    ...found.colors.map((c) => element('div', { className: 'line' }, swatch(colors[c.color]), `${c.mm2} mm²`)),
+    element('p', {}, 'Ask in the chat to give them a plain filament.'),
+  ] : [element('p', {}, 'None. Mixes are only used for small details.')]));
+}
 async function findThin() {
   const found = await operate('thin_details');
   if (!found) return;

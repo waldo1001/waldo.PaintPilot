@@ -385,6 +385,8 @@ class Chat:
                 answer["state"] = "done" if good else "failed"
                 answer["text"] = (result or {}).get("result") or self._why(process)
                 answer["repaired"], answer["doubts"] = found.get("repaired", 0), found.get("doubts", [])
+                if found.get("mixed") is not None:
+                    answer["mixed"] = found["mixed"]
                 if answer["repaired"]:
                     self.notes.append(f"The app repaired {answer['repaired']} small bits that you missed last time.")
             if self.running is process:
