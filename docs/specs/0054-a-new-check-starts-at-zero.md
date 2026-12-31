@@ -2,7 +2,7 @@
 issue: 54
 title: A new check looks at the whole model again
 status: approved
-approved: 2026-12-31, by waldo in the chat with Claude, who asked "Do you approve spec 0054 as written?": "yes, approve 0054"
+approved: 2026-12-31, by waldo in the chat with Claude, who asked "Do you approve spec 0054 as written?": "yes, approve 0054". The part about a job that fails at once was added after his answer in the same chat, to "Should PaintPilot keep the button and the progress when a continued job fails before it painted anything?": "yes, keep the button and the progress"
 depends: [71]
 ---
 
@@ -15,7 +15,7 @@ Only the pace Detailed starts again (0050). Afterwards every message starts its 
 
 ## 2. Scope
 
-**In:** a new message starts at 0% looked at; for programs without messages, a new tour when all was shown and something was painted since.
+**In:** a new message starts at 0% looked at; for programs without messages, a new tour when all was shown and something was painted since; *Finish in detail* and what was looked at stay when a job that goes on fails before it painted anything.
 **Out:** forgetting only the close-ups of what was repainted; the rounds and limits of Detailed; the maximum width (0071); a check that goes on over two messages, other than *Finish in detail* after a limit (0071).
 
 ## 3. Safety
@@ -24,12 +24,12 @@ Only the pace Detailed starts again (0050). Afterwards every message starts its 
 - Network or address? No.
 - New reach? No.
 - Dependency? No.
-- Stored format? No.
+- Stored format? An answer in the memory can get one more field, `goes_on`. Without it the page shows no button, as now.
 - **Usage:** a second check costs pictures again. That is what was asked for.
 
 ## 4. Verified
 
-On `origin/main` d70281c, 2026-12-31, before 0071 is built. Check this again when it is.
+On `origin/main` d70281c, 2026-12-31, and for what 0071 changed on 5e77b7a.
 
 | Fact | Evidence |
 |---|---|
@@ -47,6 +47,11 @@ On `origin/main` d70281c, 2026-12-31, before 0071 is built. Check this again whe
 - `send` calls `begin_tour()` for a message in **every** pace, just before the agent starts, except when it goes on after a limit (`going_on` of 0071).
 - While a message is being worked on, `self.session.in_message` is True: set in `send`, in the same place, and set back to False in `_finish` and in `_clear`. When the agent does not start, it is False again.
 
+- When the agent does not start, `toured` is put back as it was before this message, so that an earlier *Finish in detail* can still go on.
+- A job that goes on after a limit (`going_on`), whose answer ends as `failed` while `session.operations` is the same as in `before`: `unfinished` stays as it was, and the answer gets `"goes_on": True`. In all other cases `_finish` works as now.
+
+**`app.js`**: *Finish in detail* is also under the last answer when that is `failed` and has `goes_on`, is not taken back, and nothing is being worked on. The other conditions stay.
+
 **`parttools.py`** and `session.py`
 
 - `Session.in_message = False`, and `Session.shown_at: tuple | None = None`. Opening a model sets `shown_at` to None and leaves `in_message` alone.
@@ -57,7 +62,7 @@ On `origin/main` d70281c, 2026-12-31, before 0071 is built. Check this again whe
 
 **`mcp_server.py`**, at the end of the description of the tool `inspect`: `When all was shown and something was painted since, a new tour starts.`
 
-**Docs.** `CHANGELOG.md`, under Unreleased: `- A second check of the whole model looks at everything again. Before, the AI got no pictures any more after the first one.`
+**Docs.** `CHANGELOG.md`, under Unreleased: `- A second check of the whole model looks at everything again. Before, the AI got no pictures any more after the first one.` The line of 0071 about *Finish in detail* stays as it is.
 
 The same on macOS, Windows and Linux.
 
@@ -68,6 +73,9 @@ The same on macOS, Windows and Linux.
 3. Given a message is being worked on and all was shown, when the AI repairs something and calls `inspect` again, then no new tour starts.
 4. Given another AI program without the chat, when all was shown and something was painted or undone since, then the next `inspect` starts a new tour.
 5. Given the same, but nothing was painted since, then there are no pictures and `left` is 0, as now.
+6. Given a job stopped at a limit, he presses *Finish in detail*, and Claude Code fails at once, then the button is there again, and pressing it goes on with what was looked at.
+7. Given the same, but the failed job painted something, or was stopped by him, then it is as now: no button, and the next job starts at 0%.
+8. Given a message that cannot start, then what was looked at before it still counts.
 
 ## 7. Tests
 
@@ -75,6 +83,10 @@ In `tests/test_chat.py`, with the stand-in; the tests set `session.tour` and `se
 
 - `test_every_message_starts_a_new_check`: for `quick`, `normal` and `detailed`: `toured` is empty when the agent starts.
 - `test_in_message_while_working`: True while the stand-in waits; False after a good end, after *Stop*, after a failed run, when the agent cannot start, and after another project was opened.
+
+- `test_a_job_that_fails_at_once_can_go_on_later`: a limit, then a `whole` job whose first run fails: `goes_on` is there, `toured` is kept, and a third `whole` job starts with it and with `GO_ON_NOTE`. Twice in a row too.
+- `test_a_failed_job_that_painted_starts_again`: the same, but the failed run painted: no `goes_on`, `toured` is empty in the next job. The same for one that he stopped.
+- `test_a_message_that_cannot_start_keeps_the_check`: for `quick`, `normal` and `detailed`: `toured` is as before.
 
 The test of 0071 for going on after a limit has to stay green without a change.
 
@@ -88,12 +100,14 @@ In `tests/test_parts.py`, on `string`:
 
 ## 8. Smoke
 
-No page changes. No real conversation is needed: what the AI is told does not change, other than one sentence in the description of a tool.
+In headless Chrome, 1280 and 800 pixels wide, with a stand-in: the button under a failed job that went on, and not under other failed answers. No real conversation is needed: what the AI is told does not change, other than one sentence in the description of a tool.
 
 ## 9. Decisions
 
 - Fix this after 0071: waldo in the chat with Claude, 2026-12-31: "yes, fix #54 after 0071".
 - Start again at each new message; for programs without messages, when all was shown and something was painted since: waldo, same chat, chosen over forgetting only what was repainted, and over starting again whenever all was shown.
+
+- The button and what was looked at stay when a job that goes on fails before it painted anything: waldo, same chat: "yes, keep the button and the progress".
 
 Proposed by Claude, approved with the spec:
 
