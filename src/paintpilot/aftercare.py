@@ -252,7 +252,7 @@ class Aftercare:
                 self._commit(f"variation: {name}", -1, changes)
             self.variations = []
             self.version += 1
-            return {"picked": name}
+            return self._told({"picked": name})
 
     def drop_variations(self) -> dict:
         with self.lock:

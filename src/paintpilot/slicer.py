@@ -341,6 +341,18 @@ def create_project(
     run(arguments, output, 600)
 
 
+def _slice(project: str, target: str) -> None:
+    """G-code of a project with its objects where the file has them, as PrusaSlicer's window slices it: the command line
+    would otherwise put a floating or sunk object on the bed, and the heights would be others."""
+    arguments = [project, "--binary-gcode=0", "--export-gcode"]
+    try:
+        run([*arguments, "--no-ensure-on-bed"], target, 3600)
+    except SlicerError as error:
+        if "outside of the print volume" not in str(error):
+            raise
+        run(arguments, target, 3600)  # everything is under the bed; this sliced before, and there is nothing to change at
+
+
 class _ColourChanges:
     """The colour changes of a G-code, one per M600: toolhead and colour from the line before, and which toolhead was active."""
 
@@ -364,7 +376,7 @@ def print_report(project: str) -> dict:
     """Slice in the background; time, filament per toolhead, and what of it goes into the wipe tower."""
     with tempfile.TemporaryDirectory() as folder:
         target = os.path.join(folder, "check.gcode")
-        run([project, "--binary-gcode=0", "--export-gcode"], target, 3600)
+        _slice(project, target)
         tool, tower = 0, False
         changes, used, wasted = {}, {}, {}
         told: dict[str, str] = {}
@@ -405,7 +417,7 @@ def slice_check(project: str, gcode: str | None = None) -> dict:
     """Slice and report which toolheads the G-code really uses, by changes and filament."""
     with tempfile.TemporaryDirectory() as folder:
         target = gcode or os.path.join(folder, "check.gcode")
-        run([project, "--binary-gcode=0", "--export-gcode"], target, 3600)
+        _slice(project, target)
         changes: dict[int, int] = {}
         summary = {}
         swaps = _ColourChanges()

@@ -16,6 +16,7 @@ let choices = [], shownChoices = '', review = null, pictures = [], names = [];
 let page = 'hand', spots = [], chatVersion = null, canChat = false, stats = [];
 // The example: its three sentences while it is open, whether Claude Code can take them, and a click that is on its way.
 let changes = [];  // colour changes during the print: toolhead, z, from, to, trouble
+let changeNotes = [];  // what was found about those of the file on opening
 let sentences = null, exampleKey = null, claudeReady = null, clicking = false, said = [], working = false;
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -366,6 +367,7 @@ async function refresh() {
   lastLog = state.log; await loadOld(lastLog); await loadChoices(state.variations);
   names = state.names; showQuick();
   changes = state.changes;
+  changeNotes = state.change_notes;
   stats = state.stats; showPalette(); showLog(state.log); $('save').classList.toggle('unsaved', state.unsaved); $('save').title = state.unsaved ? 'There is paint that is not saved' : 'Everything is saved';
   if (follow && state.camera) {
     const c = state.camera;
@@ -974,16 +976,21 @@ let printed = null;  // the last answer of Check the print
 // Above the time and filament, only when there is something to do during the print.
 function showChanges() {
   const shown = changes.filter((c) => c.z !== null || c.trouble);
-  $('changes').hidden = !shown.length;
-  if (!shown.length) return;
+  $('changes').hidden = !shown.length && !changeNotes.length;
+  const notes = changeNotes.map((note) => element('p', { className: 'bad' }, note));
+  if (!shown.length) return $('changesFound').replaceChildren(...notes);
   const first = palette.filter((p) => p.kind === 'toolhead');
-  const right = printed?.result && !printed.old && !printed.busy ? printed.result.changes_right : undefined;
+  const found = printed?.result && !printed.old && !printed.busy ? printed.result : {};
+  const right = found.changes_right;
   $('changesFound').replaceChildren(
+    ...notes,
     element('p', {}, 'Load at the start:'),
     ...first.map((p) => element('div', { className: 'line' }, swatch(p.color), `Toolhead ${p.id}`)),
     ...shown.map((c) => c.trouble ? element('p', { className: 'bad' }, c.trouble)
       : element('p', {}, `At ${mm(c.z)}: toolhead ${c.toolhead} from `, swatch(c.from, 'code', c.from), ' to ', swatch(c.to, 'code', c.to), '. The printer stops and waits for you.')),
-    ...(right === true ? [element('p', { className: 'good' }, 'Checked: the change is in the G-code, in the right toolhead.')] : []),
+    ...(right === true && found.changes_saved ? [element('p', { className: 'good' }, 'Checked: the change is in the G-code, in the right toolhead.')] : []),
+    // The slicer got a copy with what is on the screen. That says nothing about a file that still has something else.
+    ...(right === true && !found.changes_saved ? [element('p', { className: 'bad' }, 'Save first: your file does not have this yet. Then check the print again.')] : []),
     ...(right === false ? [element('p', { className: 'bad' }, 'Do not print this. PrusaSlicer puts the colour change in the wrong place. Please report it.')] : []));
 }
 

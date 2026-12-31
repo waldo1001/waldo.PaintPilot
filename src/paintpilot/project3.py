@@ -65,6 +65,7 @@ class Project:
     layer_height: float = 0.2
     first_layer: list[float] = field(default_factory=list)  # per toolhead, in mm
     other_heights: list[float] = field(default_factory=list)  # of other custom G-code, such as a pause
+    change_note: str = ""  # a colour change of the file that is not shown; also in warnings
 
 
 def _path_attribute(element: ET.Element) -> str | None:
@@ -88,6 +89,9 @@ def _number(value) -> int:
 COLOR_CHANGE = 0  # the "type" of custom G-code
 MODE_TOOLHEADS = 3  # a print with more toolheads; with another mode PrusaSlicer ignores a colour change
 ONE_NOZZLE = "This printer feeds one nozzle; colour changes are only supported with separate toolheads."
+RAFT = "Not with a raft."
+MORE_BEDS = "Not with more than one print bed."  # only the first bed would get the change
+UNEVEN = "Not with different layer heights in one print."
 UNKNOWN_CHANGES = "The project has colour changes that PaintPilot does not know. They stay as they are."
 
 
@@ -128,15 +132,29 @@ def _changes(containers: list[dict], tools: int) -> tuple[list[dict], bool]:
     return ([] if unknown else sorted(rows, key=lambda row: row["toolhead"])), unknown
 
 
-def _cannot_change(configuration: dict, tools: int, unknown: bool) -> str:
+def _own_settings(objects: list[dict]) -> list[dict]:
+    """What the objects, their volumes and their height ranges set for themselves."""
+    return [found for thing in objects
+            for found in (thing.get("object_settings"), *(v.get("volume_settings") for v in thing.get("volumes") or []),
+                          *(r.get("configuration") for r in thing.get("ranges") or [])) if found]
+
+
+def _cannot_change(configuration: dict, tools: int, unknown: bool, beds: int, objects: list[dict], layer: float) -> str:
     """The first reason why this project cannot have colour changes, or nothing."""
     printing = configuration.get("print_settings", {})
     if configuration.get("printer_settings", {}).get("single_extruder_multi_material") or tools < 2:
         return ONE_NOZZLE
-    if (printing.get("raft_layers") or 0) > 0:
-        return "Not with a raft."
+    own = _own_settings(objects)
+    if any((found.get("raft_layers") or 0) > 0 for found in (printing, *own)):
+        return RAFT
     if printing.get("complete_objects"):
         return "Not when objects are printed one by one."
+    if beds > 1:
+        return MORE_BEDS
+    heights = [float(found["layer_height"]) for found in own if found.get("layer_height")]
+    heights += [float(height) for thing in objects for _, height in thing.get("layerHeightProfile") or []]  # variable layer height
+    if any(abs(height - layer) > 1e-6 for height in heights):
+        return UNEVEN
     return UNKNOWN_CHANGES if unknown else ""
 
 
@@ -252,8 +270,15 @@ def _read(path: str) -> Project:
             _number(mix["id"])
         changes, unknown = _changes(containers, len(colors))
         unknown = unknown or bool({256 - row["toolhead"] for row in changes} & {mix["id"] for mix in mixes})
-        can_change = _cannot_change(configuration, len(colors), unknown)
         layer_height, first_layer = _layers(configuration, len(colors))
+        shown = {part.object_id for part in parts}
+        can_change = _cannot_change(configuration, len(colors), unknown, sum(len(c.get("beds") or []) for c in containers),
+                                    [thing for thing in project.get("objects", []) if thing["id"] in shown], layer_height)
+        note = ""
+        if can_change and (changes or unknown):
+            note = can_change if can_change == UNKNOWN_CHANGES else (
+                f"The file has a colour change that PaintPilot does not show. {can_change} It stays in the file as it is.")
+            warnings.append(note)
         beds = first.get("beds") or []
         other = [float(i["print_z"]) for i in (_custom_gcode(beds[0])[1] if beds else []) if i["type"] != COLOR_CHANGE]
         return Project(
@@ -270,7 +295,24 @@ def _read(path: str) -> Project:
             layer_height=layer_height,
             first_layer=first_layer,
             other_heights=other,
+            change_note=note,
         )
+
+
+def same_content(one: str, other: str) -> bool:
+    """Whether two projects say the same, however their JSON is written."""
+    with zipfile.ZipFile(one) as a, zipfile.ZipFile(other) as b:
+        if sorted(a.namelist()) != sorted(b.namelist()):
+            return False
+        for name in a.namelist():
+            if name not in (PROJECT, FACETS):
+                if (a.getinfo(name).CRC, a.getinfo(name).file_size) != (b.getinfo(name).CRC, b.getinfo(name).file_size):
+                    return False
+                continue
+            first, second = a.read(name), b.read(name)
+            if first != second and json.loads(first) != json.loads(second):
+                return False
+    return True
 
 
 def _facets_json(old: list[dict], paint: dict[int, tuple[dict[int, str], int]]) -> bytes:

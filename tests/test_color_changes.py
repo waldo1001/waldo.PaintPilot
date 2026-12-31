@@ -1,12 +1,13 @@
 """More solid colours than toolheads: a colour change during the print (spec 0063)."""
 
 import json
+import os
 import zipfile
 from pathlib import Path
 
 import numpy as np
 import pytest
-from conftest import cube, write_project3
+from conftest import cube, write_project2, write_project3
 
 from paintpilot import memory, project3
 from paintpilot.errors import PaintError
@@ -187,14 +188,17 @@ def test_a_mix_never_takes_the_number_of_a_second_colour(tmp_path):
 # ------------------------------------------------------------ the height
 
 
-@pytest.mark.parametrize("layer, first, below, above", [(0.2, 0.2, 6, 13), (0.15, 0.2, 6, 13), (0.2, 0.25, 6, 13), (0.2, 0.2, 9, 10)])
+@pytest.mark.parametrize("layer, first, below, above",
+                         [(0.2, 0.2, 6, 13), (0.15, 0.2, 6, 13), (0.2, 0.25, 6, 13), (0.2, 0.2, 9, 10), (0.15, "75%", 6, 13)])
 def test_the_change_is_on_a_layer(tmp_path, layer, first, below, above):
-    session = make(tmp_path, settings("print_settings", layer_height=layer, first_layer_height={"is_percent": False, "value": first}))
+    percent, first = (True, float(first[:-1])) if isinstance(first, str) else (False, first)
+    session = make(tmp_path, settings("print_settings", layer_height=layer, first_layer_height={"is_percent": percent, "value": first}))
+    first = first * layer / 100 if percent else first
     two_colours(session, below=below, above=above)
     z = one(session)["z"]
     layers = (z - first) / layer
     assert abs(layers - round(layers)) < 1e-6 and below + layer - 1e-6 <= z <= above + 1e-6
-    assert z == round(z, 3)
+    assert z == round(z, 6)
 
 
 def test_the_first_layer_is_that_of_the_toolheads_that_print(tmp_path):
@@ -208,13 +212,25 @@ def test_the_first_layer_is_that_of_the_toolheads_that_print(tmp_path):
     assert round((one(session)["z"] - 0.15) % 0.2, 6) in (0, 0.2)
 
 
-def test_heights_count_from_the_bed(tmp_path):
-    """PrusaSlicer drops a model that floats in the file to the bed, so the height is that of the print."""
-    session = make(tmp_path, transform="1 0 0 0 1 0 0 0 1 180 180 5.05")
+@pytest.mark.parametrize("dz", [5.05, -5.0])
+def test_heights_are_those_of_the_file(tmp_path, dz):
+    """PrusaSlicer's window slices an object where the file has it, floating or sunk into the bed."""
+    session = make(tmp_path, transform=f"1 0 0 0 1 0 0 0 1 180 180 {dz}")
     number = session.add_color_change(4, BLACK, "later")["id"]
-    session.height_band(0, 11.05, 4)
-    session.height_band(18.05, 40, number)
-    assert one(session)["trouble"] == "" and one(session)["z"] == pytest.approx(9.4)
+    session.height_band(-9, dz + 8, 4)
+    session.height_band(dz + 13, 40, number)
+    row = one(session)
+    assert row["trouble"] == "" and dz + 8 < row["z"] <= dz + 13 + 1e-6
+
+
+def test_what_is_below_the_bed_is_ignored(tmp_path):
+    session = make(tmp_path, transform="1 0 0 0 1 0 0 0 1 180 180 -5")
+    number = session.add_color_change(4, BLACK, "later")["id"]
+    session.height_band(-9, -1, number)  # the second colour only under the bed: nothing to change for
+    session.height_band(2, 40, 4)
+    assert one(session) == {"toolhead": 4, "z": None, "from": "#FFFFFF", "to": BLACK, "trouble": ""}
+    [option] = [o for o in session.color_change_options(0, 1)["toolheads"] if o["toolhead"] == 3] 
+    assert option["used_from"] is None or option["used_from"] >= 0
 
 
 def test_two_changes_are_not_on_one_layer(tmp_path):
@@ -383,7 +399,7 @@ def test_one_nozzle_says_why(tmp_path):
         custom(change_at(4))(container)
         container["beds"] *= 2
 
-    assert reason(two_beds, "e.3mf")[1] == unknown
+    assert reason(two_beds, "e.3mf")[1] == "Not with more than one print bed."
 
 
 # ------------------------------------------------------------ the memory and the rest
@@ -512,6 +528,197 @@ def test_the_print_check_says_whether_the_change_is_right(tmp_path, monkeypatch,
     assert check.error is None and check.result["changes_right"] is good
 
 
+def faked(monkeypatch, gcode=GCODE):
+    from paintpilot import slicer
+
+    monkeypatch.setattr(slicer, "run", lambda arguments, output, timeout: Path(output).write_text(gcode, encoding="utf-8"))
+
+
+def checked(session) -> dict:
+    from paintpilot import web
+
+    check = web.PrintCheck(session)
+    check._run()
+    assert check.error is None
+    return check.result
+
+
+def test_the_check_knows_whether_the_file_has_what_was_sliced(tmp_path, monkeypatch):
+    faked(monkeypatch)
+    session = make(tmp_path)
+    two_colours(session)
+    assert checked(session)["changes_saved"] is False
+    session.save()
+    assert checked(session)["changes_saved"] is True
+    session.fill_all(1, only_over=[0])
+    assert checked(session)["changes_saved"] is False
+    session.undo()
+    assert checked(session)["changes_saved"] is True
+    rewrite(session.project.path, settings("print_settings", layer_height=0.15))  # by another program
+    assert checked(session)["changes_saved"] is False
+
+
+def test_a_height_that_moves_on_opening_needs_saving(tmp_path, monkeypatch):
+    faked(monkeypatch)
+    session = make(tmp_path)
+    two_colours(session)
+    session.save()
+    path = session.project.path
+    rewrite(path, settings("print_settings", layer_height=0.15))
+    session = Session()
+    session.open(path)
+    z = one(session)["z"]
+    assert z != 9.4 and written(path)[0]["print_z"] == 9.4
+    assert session.unsaved()
+    assert any("9.4 mm" in w and f"{z:g} mm" in w for w in session.project.warnings)
+    assert checked(session)["changes_saved"] is False
+    session.save()
+    assert written(path)[0]["print_z"] == z and not session.unsaved() and checked(session)["changes_saved"] is True
+    again = Session()
+    again.open(path)
+    assert not again.unsaved() and not any("colour change" in w for w in again.project.warnings)
+
+
+# ------------------------------------------------------------ more beds, and settings of one object
+
+
+def beds(count, *items):
+    def change(container):
+        container["beds"] = [{"position_x": 452.0 * i, "custom_gcode": None} for i in range(count)]
+        if items:
+            container["beds"][0]["custom_gcode"] = {"mode": 3, "gcodes": [{"gcode": g} for g in items]}
+
+    return change
+
+
+def test_more_than_one_bed_has_no_colour_changes(tmp_path):
+    session = make(tmp_path, beds(2))
+    reason = "Not with more than one print bed."
+    assert session.color_change_options(0, 6) == {"reason": reason}
+    with pytest.raises(PaintError, match=reason):
+        session.add_color_change(4, BLACK, "later")
+    before = json.loads(zipfile.ZipFile(session.project.path).read(project3.PROJECT))
+    session.height_band(-1, 6, 4)
+    session.save()
+    assert json.loads(zipfile.ZipFile(session.project.path).read(project3.PROJECT)) == before
+    Session().open(session.project.path)
+
+
+def edit_object(path, change):
+    """Edit what the project says about its object."""
+    with zipfile.ZipFile(path) as z:
+        entries = [(i.filename, z.read(i.filename)) for i in z.infolist()]
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in entries:
+            if name == project3.PROJECT:
+                project = json.loads(data)
+                change(project["objects"][0])
+                data = json.dumps(project)
+            z.writestr(name, data)
+
+
+RAFT, LAYERS = "Not with a raft.", "Not with different layer heights in one print."
+
+
+def ranged(**configuration):
+    return lambda thing: thing.update(ranges=[{"zRange": [2, 5], "configuration": configuration}])
+
+
+@pytest.mark.parametrize("change, reason", [
+    (lambda o: o["object_settings"].update(raft_layers=3), RAFT),
+    (lambda o: o["volumes"][0].update(volume_settings={"raft_layers": 2}), RAFT),
+    (ranged(raft_layers=1), RAFT),
+    (lambda o: o["object_settings"].update(layer_height=0.3), LAYERS),
+    (lambda o: o["volumes"][0].update(volume_settings={"layer_height": 0.1}), LAYERS),
+    (ranged(layer_height=0.1), LAYERS),
+    (lambda o: o.update(layerHeightProfile=[[0, 0.2], [5, 0.2], [5, 0.1], [20, 0.1]]), LAYERS),
+    (lambda o: o["object_settings"].update(layer_height=0.2, raft_layers=0), ""),
+    (lambda o: o.update(layerHeightProfile=[[0, 0.2], [20, 0.2]]), ""),
+])
+def test_settings_of_one_object_count(tmp_path, change, reason):
+    path = write_project3(tmp_path / "model.3mf", [cube(20, cells=20)])
+    edit_object(path, change)
+    session = Session()
+    session.open(path)
+    assert session.project.can_change == reason
+
+
+# ------------------------------------------------------------ a file that changed
+
+
+def touched(session, change):
+    """Another program changes the project after PaintPilot opened it."""
+    path = session.project.path
+    rewrite(path, change)
+    os.utime(path, ns=(session.stamp + 10**9, session.stamp + 10**9))
+
+
+def test_saving_over_a_newer_file_uses_its_settings(tmp_path):
+    session = make(tmp_path)
+    two_colours(session)
+    session.save()
+
+    def change(container):
+        settings("print_settings", layer_height=0.15)(container)
+        container["beds"][0]["custom_gcode"]["gcodes"].append({"gcode": pause(9.5)})
+
+    touched(session, change)
+    session.fill_all(1, only_over=[0])
+    session.save(overwrite_newer=True)
+    stop, swap = sorted(written(session.project.path), key=lambda item: -item["type"])
+    assert stop == pause(9.5)
+    layers = (swap["print_z"] - 0.15) / 0.15  # the first layer is as high as the others when nothing else is set
+    assert abs(layers - round(layers)) < 1e-6 and swap["print_z"] not in (9.4, 9.5)
+
+
+def test_a_raft_that_came_since_opening_is_not_saved_over_in_silence(tmp_path):
+    session = make(tmp_path)
+    two_colours(session)
+    session.save()
+    touched(session, settings("print_settings", raft_layers=3))
+    before = Path(session.project.path).read_bytes()
+    session.fill_all(1, only_over=[0])
+    with pytest.raises(PaintError, match=r"Not with a raft\. Repaint the areas in #1B1B1D first\."):
+        session.save(overwrite_newer=True)
+    assert Path(session.project.path).read_bytes() == before
+
+
+# ------------------------------------------------------------ warnings and trouble that were missing
+
+
+def test_a_change_from_elsewhere_under_a_mix_warns(tmp_path):
+    session = make(tmp_path)
+    mix = session.define_mix([(2, 0.5), (4, 0.5)])["id"]
+    session.height_band(-1, 6, 4)
+    session.height_band(13, 30, mix)
+    session.save()
+    path = session.project.path
+    rewrite(path, custom(change_at(9.6)))
+    session = Session()
+    session.open(path)
+    assert any("9.6" in w and "mix" in w for w in session.project.warnings)
+
+
+@pytest.mark.parametrize("later", [settings("print_settings", raft_layers=3), beds(2, change_at(9.4))])
+def test_a_change_that_cannot_be_shown_warns(tmp_path, later):
+    session = make(tmp_path, custom(change_at(9.4)))
+    path = session.project.path
+    rewrite(path, later)
+    session = Session()
+    session.open(path)
+    assert any("colour change" in w and "Not with" in w for w in session.project.warnings)
+
+
+def test_a_variation_and_an_import_tell_the_trouble(tmp_path, monkeypatch):
+    session = make(tmp_path)
+    number = two_colours(session)
+    session.propose([{"name": "a", "recolor": [{"over": 4, "to": number}]}, {"name": "b", "recolor": [{"over": number, "to": 4}]}])
+    assert "nothing left" in session.pick_variation(0)["color_change_trouble"][0]
+    old = write_project2(tmp_path / "old.3mf", *cube(20, cells=20), {i: "1C" for i in range(4800)})
+    monkeypatch.setattr(session, "_trouble", lambda: ["trouble"])  # a 2.x project has no second colour that could make one
+    assert session.import_v2(str(old))["color_change_trouble"] == ["trouble"]
+
+
 def test_a_print_without_changes_says_nothing_about_them(tmp_path, monkeypatch):
     from paintpilot import slicer, web
 
@@ -532,3 +739,27 @@ def test_the_page_gets_the_changes(tmp_path):
     state = client.get("/api/state").json()
     assert state["changes"] == [{"toolhead": 4, "z": 9.4, "from": "#FFFFFF", "to": BLACK, "trouble": ""}]
     assert [e["z"] for e in state["palette"] if e["kind"] == "later"] == [9.4]
+
+
+def test_the_page_tells_what_it_found_on_opening(tmp_path):
+    """The page shows no other warnings, and without this a height that moved would go unnoticed."""
+    from starlette.testclient import TestClient
+
+    from paintpilot import web
+
+    def notes(session):
+        return TestClient(web.build(session), base_url="http://127.0.0.1:8737").get("/api/state").json()["change_notes"]
+
+    session = make(tmp_path)
+    two_colours(session)
+    session.save()
+    path = session.project.path
+    rewrite(path, settings("print_settings", layer_height=0.15))
+    session = Session()
+    session.open(path)
+    assert len(notes(session)) == 1 and "9.4 mm" in notes(session)[0]
+    session.save()
+    assert notes(session) == [] and not any("9.4 mm" in w for w in session.project.warnings)
+    rewrite(path, settings("print_settings", raft_layers=3))
+    session.open(path)
+    assert any("Not with a raft." in note for note in notes(session))

@@ -25,6 +25,7 @@ from .parttools import PartTools
 NO_POLYGON = np.zeros((0, 2), np.float64)
 FRAMES_KEPT = 12
 HAIR = 1e-3  # mm; corners and layers that are this close are at the same height
+SAME = 5e-5  # mm; PrusaSlicer compares a layer and the height of a change to 1e-4
 
 
 @dataclass
@@ -89,6 +90,9 @@ class Session(PartTools, Aftercare):
             self._measure_heights()
             self.has_changes = bool(project.later)  # the file has colour changes that saving must keep up to date
             self.foreign: dict[int, tuple] = {}  # toolhead: a change made elsewhere that stays where it is
+            # What the page tells about the colour changes of the file; "until saved" goes when saving has put it right.
+            self.change_notes: list[str] = [project.change_note] if project.change_note else []
+            self.until_saved: list[str] = []
             self._open_changes()
             self.cameras: dict[str, views.Camera] = {}
             self.frames: OrderedDict[str, views.Frame] = OrderedDict()
@@ -112,6 +116,7 @@ class Session(PartTools, Aftercare):
             self.as_opened = self.first = self.moment()
             self.saved_paint = self._digest()
             self.stamp = os.stat(path).st_mtime_ns
+            self._heights_moved()
             self.version += 1
             self.opened += 1
             return self.info()
@@ -158,6 +163,7 @@ class Session(PartTools, Aftercare):
                     f"{source} was changed by another program since it was opened. Open it again, or save with "
                     "overwrite_newer to put this paint into the changed project."
                 )
+            self._reread()
             self._refuse_trouble()  # before anything is written
             backup = None
             if os.path.exists(target):
@@ -174,6 +180,10 @@ class Session(PartTools, Aftercare):
             self.project.path = target
             self.stamp = os.stat(target).st_mtime_ns
             self.settings_changed = False
+            for note in self.until_saved:
+                self.change_notes.remove(note)
+                self.project.warnings.remove(note)
+            self.until_saved = []
             self.saved_at, self.saved_paint = self._place(), self._digest()
             self.version += 1
             out = {"saved": target, "backup_of_previous_file": backup, "painted_triangles": sum(len(p[0]) for p in paint.values())}
@@ -181,6 +191,14 @@ class Session(PartTools, Aftercare):
                 prints = {p.extruder: self.palette.colors[p.extruder - 1] for p in self.project.parts if 1 <= p.extruder <= self.palette.tools}
                 out["warning"] = f"{self._bare():.1f} percent is unpainted. It prints with toolhead " + ", ".join(f"{t} ({c})" for t, c in prints.items()) + ". Tell the user."
             return out
+
+    def _reread(self) -> None:
+        """After another program wrote the file, take what decides the heights from it as it is now."""
+        if os.stat(self.project.path).st_mtime_ns == self.stamp:
+            return
+        fresh = project3.read(self.project.path)
+        for name in ("can_change", "layer_height", "first_layer", "other_heights"):
+            setattr(self.project, name, getattr(fresh, name))
 
     def _write(self, target: str) -> dict:
         self._refuse_trouble()
@@ -215,6 +233,7 @@ class Session(PartTools, Aftercare):
         """The project as it is now in another file; the open project and what is unsaved in it stay as they are."""
         with self.lock:
             self._need_project()
+            self._reread()
             self._write(target)
 
     def import_v2(self, path: str, copy_colors: bool = True) -> dict:
@@ -251,7 +270,7 @@ class Session(PartTools, Aftercare):
                     if color:
                         self.palette.colors[i] = hexa(rgb(color))
                 self.settings_changed = True
-            return {"imported": report, "palette": self.entries()}
+            return self._told({"imported": report, "palette": self.entries()})
 
     def moment(self) -> dict:
         """What ``restore`` and ``as_it_was`` need to come back to now."""
@@ -381,26 +400,20 @@ class Session(PartTools, Aftercare):
     # ------------------------------------------------------------ colour changes during the print
     #
     # A toolhead prints its first colour up to the change and its later colour above it. Heights are those of the
-    # print: PrusaSlicer puts every object on the bed, whatever height it has in the file.
+    # file, as PrusaSlicer's window slices it: an object may float or be sunk into the bed.
 
     def _measure_heights(self) -> None:
-        z = self.mesh.vertices[:, 2][self.mesh.triangles]
-        floor = np.zeros(len(z))
-        for thing in {part.object_id for part in self.project.parts}:
-            mine = np.concatenate([np.arange(first, first + count) for part, (first, count) in zip(self.project.parts, self.ranges)
-                                   if part.object_id == thing])
-            floor[mine] = z[mine].min(initial=np.inf)
-        self.floor = np.where(np.isfinite(floor), floor, 0.0)
-        self.printed_by = np.zeros(len(z), np.int64)  # the toolhead of what is unpainted
+        self.printed_by = np.zeros(len(self.mesh.triangles), np.int64)  # the toolhead of what is unpainted
         for part, (first, count) in zip(self.project.parts, self.ranges):
             self.printed_by[first : first + count] = part.extruder
 
     def _nodes(self):
-        """Per triangle and then per leaf: state, lowest, highest and middle height, mm2, toolhead when unpainted."""
+        """Per triangle and then per leaf: state, lowest, highest and middle height, mm2, toolhead when unpainted.
+        What is below the bed is not printed: its state is -1, like that of a split triangle."""
         leaves = self.paint.leaves()
-        z = np.concatenate([self.mesh.vertices[:, 2][self.mesh.triangles] - self.floor[:, None],
-                            leaves.corners[:, :, 2] - self.floor[leaves.root][:, None]])
-        return (np.concatenate([self.paint.states, leaves.state]), z.min(1), z.max(1), z.mean(1),
+        z = np.concatenate([self.mesh.vertices[:, 2][self.mesh.triangles], leaves.corners[:, :, 2]])
+        state = np.where(z.max(1) > HAIR, np.concatenate([self.paint.states, leaves.state]), -1)
+        return (state, np.maximum(z.min(1), 0.0), z.max(1), z.mean(1),
                 np.concatenate([self.mesh.areas, leaves.area]), np.concatenate([self.printed_by, self.printed_by[leaves.root]]))
 
     def _mixes_of(self, toolhead: int) -> list[int]:
@@ -428,7 +441,7 @@ class Session(PartTools, Aftercare):
         return max(int(np.ceil((z - first - HAIR) / self.project.layer_height)), 0)
 
     def _height(self, layer: int, first: float) -> float:
-        return round(first + layer * self.project.layer_height, 3)
+        return round(first + layer * self.project.layer_height, 6)
 
     def _layers(self, low: float, high: float, first: float, taken: set) -> list[int]:
         """Free layers from one height to another."""
@@ -462,6 +475,10 @@ class Session(PartTools, Aftercare):
                 before, after = self.palette.colors[t - 1], kept["color"]
                 row = {"toolhead": t, "z": None, "from": before, "to": after, "trouble": ""}
                 rows.append(row)
+                if self.project.can_change:  # it came since this colour was added: nothing would tell the printer to stop
+                    if self._colours_of(t, state, printed_by)[1].any():
+                        row["trouble"] = f"{self.project.can_change} Repaint the areas in {after} first."
+                    continue
                 elsewhere = self.foreign.get(t)
                 if elsewhere and elsewhere[1:] == (after, self._fingerprint(t, state, printed_by)):
                     row["z"] = elsewhere[0]
@@ -529,7 +546,7 @@ class Session(PartTools, Aftercare):
             above = ((state == t) | ((state == 0) & (printed_by == t))) & (middle >= row["z"] - HAIR)
             if above.any():
                 self.paint.apply(self.paint.fill_change(above, later_number(t)))
-        state, _, _, _, _, printed_by = self._nodes()
+        state, _, highest, _, _, printed_by = self._nodes()
         stored = {row["toolhead"]: row["z"] for row in self.palette.later}
         elsewhere = {}
         for row in self.color_changes():
@@ -538,9 +555,30 @@ class Session(PartTools, Aftercare):
                 elsewhere[t] = (stored[t], row["to"], self._fingerprint(t, state, printed_by))
             old, new = self._colours_of(t, state, printed_by)
             if row["trouble"] and old.any() and new.any():
-                self.project.warnings.append(f"Toolhead {t} changes colour at {stored[t]:g} mm, through paint. It is shown as it prints. "
-                                             "It can be saved as long as the paint of that toolhead stays as it is.")
+                self._note(f"Toolhead {t} changes colour at {stored[t]:g} mm, through paint. It is shown as it prints. "
+                           "It can be saved as long as the paint of that toolhead stays as it is.")
+            elif not row["trouble"] and (np.isin(state, self._mixes_of(t)) & (highest > stored[t] + HAIR)).any():
+                self._note(f"Toolhead {t} changes colour at {stored[t]:g} mm, and a mix that uses it goes higher. "
+                           "Above the change the mix prints another colour, which PaintPilot does not show.")
         self.foreign = elsewhere
+
+    def _note(self, text: str) -> None:
+        self.project.warnings.append(text)
+        self.change_notes.append(text)
+
+    def _heights_moved(self) -> None:
+        """A height that no longer fits the file, for instance after another layer height, has to be saved."""
+        rows = self._to_write()
+        if rows is None:
+            return
+        heights = {row["toolhead"]: row["z"] for row in rows}
+        for row in self.project.later:
+            t, was, now = row["toolhead"], row["z"], heights.get(row["toolhead"])
+            if now is None or abs(now - was) > SAME:
+                then = "It is taken out when you save." if now is None else f"PaintPilot puts it at {now:g} mm. Save to have that in the file."
+                self._note(f"The colour change of toolhead {t} is at {was:g} mm in the file, which does not fit. {then}")
+                self.until_saved.append(self.change_notes[-1])
+                self.settings_changed = True
 
     def color_change_options(self, z_from: float, z_to: float) -> dict:
         """Toolheads that could print something between these heights in an extra colour."""
