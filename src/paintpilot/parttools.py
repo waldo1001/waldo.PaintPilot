@@ -20,6 +20,7 @@ DETAIL = {"finest": 0.08, "fine": 0.2, "medium": 0.4, "coarse": 0.8}
 HOLES = "holes"  # as detail: every hole is a part, and the rest of the model is number 0, which is no part
 STREAKS = "streaks"  # how the undo step of streaks begins
 RAISED = "raised"  # the same for raised details, such as barnacles and buttons
+NEAR = 20.0  # mm; a wider close-up does not show a border well enough, except on a large model
 LOOK_AROUND = [(0, 5), (60, 5), (120, 5), (180, 5), (240, 5), (300, 5), (0, 40), (90, 40), (180, 40), (270, 40), (30, -35), (210, -35)]
 
 
@@ -489,7 +490,9 @@ class PartTools:
             self._need_project()
             low, high = self.mesh.bounds
             largest = float((high - low).max())
-            width = float(width_mm or max(largest / 5, 12.0))
+            near = max(largest / 5, NEAR)
+            going_on = self.tour[0] if self.tour is not None and self.toured else max(largest / 5, 12.0)
+            width = float(min(width_mm or going_on, near))  # a wider one is no error
             if self.tour is None or self.tour[0] != width:
                 self.tour = (width, *plan(self.mesh, width))
                 self.toured = set()
@@ -508,7 +511,7 @@ class PartTools:
                 pictures.append(views.draw_numbers(small, [(24, 16, view)]))
                 rows.append({"stop": i, "view": view, "azimuth": stop["azimuth"], "elevation": stop["elevation"]})
                 self.toured.add(i)
-            result = {"stops": len(stops), "left": len(stops) - len(self.toured), "looked_at_percent": self.looked_at(), "views": rows}
+            result = {"stops": len(stops), "left": len(stops) - len(self.toured), "looked_at_percent": self.looked_at(), "width_mm": round(width, 1), "views": rows}
             if pictures:
                 result["image"] = _sheet(pictures, 520)
             return result

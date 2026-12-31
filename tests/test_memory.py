@@ -1,11 +1,13 @@
 """Closing the app loses nothing."""
 
 import json
+import time
 import zipfile
 
 import numpy as np
 import pytest
 from conftest import cube, write_project3
+from test_chat import stand_in
 
 from paintpilot import chat as chats
 from paintpilot import memory
@@ -173,3 +175,38 @@ def test_a_memory_without_a_pace(path, pace):
             z.writestr(name, data)
     _, talk, told = opened(path)
     assert told["remembered"] and talk.state()["pace"] == "normal" and talk.model == "sonnet" and [m["text"] for m in talk.messages] == ["hi", "Done"]
+
+
+def test_a_limit_from_the_memory_starts_again(path, tmp_path):
+    program = stand_in(tmp_path)
+
+    def told():
+        log = tmp_path / "told.jsonl"
+        return log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+
+    def finish(session, chat):
+        """The text the agent gets first."""
+        number = len(told())
+        chat.send("", [], None, whole=True)
+        for _ in range(200):
+            if not chat.busy:
+                break
+            time.sleep(0.05)
+        return json.loads(told()[number])["content"][-1]["text"]
+
+    session, chat, _ = opened(path)
+    chat.agent = chats.Claude(str(program))
+    session.fill_all(2)
+    session.tour, session.toured = (10.0, [{"covered": 1.0}], np.zeros(len(session.mesh.triangles), int)), {0}
+    chat.messages = [{"id": 1, "who": "you", "text": "hi", "before": session.moment(), "back": False, "spots": [], "pictures": []},
+                     {"id": 2, "who": "paintpilot", "text": "Done", "state": "done", "limit": "rounds", "looked": 40.0, "bare": 0.0}]
+    chat.unfinished = chat._stand()
+    assert "This goes on with the last job" in finish(session, chat)  # the same session would go on
+
+    chat.messages, chat.unfinished = chat.messages[:2], chat._stand()
+    memory.write(session, chat)
+    again, talk, _ = opened(path)
+    talk.agent = chats.Claude(str(program))
+    assert talk.messages[-1]["limit"] == "rounds"
+    told = finish(again, talk)
+    assert "This goes on with the last job" not in told and told.startswith(f"[{chats.DETAILED_NOTE} {chats.WHOLE_NOTE}]")
