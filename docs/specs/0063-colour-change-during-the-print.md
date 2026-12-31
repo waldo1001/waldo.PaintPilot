@@ -1,7 +1,7 @@
 ---
 issue: 63
 title: More solid colours than toolheads, with a colour change during the print
-status: approved
+status: built
 approved: 2026-12-31, by waldo in the chat with Claude, who asked "Do you approve spec 0063 with these four choices?": "yes, approve 0063, merge it and build #60 and #63 first"
 depends: [60]
 ---
@@ -175,4 +175,52 @@ Proposed by Claude, approved by waldo in the chat on 2026-12-31:
 
 ## 11. Built
 
-Filled in when it lands: deviations, measured results, what was not tested.
+Built as in section 5: a second colour per toolhead, its height on a layer, three tools and the rules for the AI, both colours on the page and in the pictures, the change in the project as the
+custom G-code of PrusaSlicer, and the check of the G-code in the *Print* tab.
+
+**Different from this spec.**
+
+- The height is rounded to 6 decimals, not 3. Rule 1 of section 5 was wrong: with layers of 0.15 and a first layer of 75 percent the layer is at 9.5625, and at 9.562 the change came in the wrong toolhead.
+- Heights are those of the file, so what is below the bed is ignored. The check slices with `--no-ensure-on-bed`, as PrusaSlicer's window keeps an object where the project has it. That was read in the source of PrusaSlicer,
+  not watched in its window. On the bed the command line gives the same with and without it; floating, sunk and partly under the bed differ. Only a model entirely under the bed slices as before;
+  this is recognised by the English text "outside of the print volume" of PrusaSlicer.
+- The flat bottom on the bed counts as printed, and "first" and removing work on all paint, also under the bed.
+- The height of the first layer is the lowest `toolprint_settings.first_layer_height` of the toolheads that print; the print setting is ignored when those exist.
+- Refused on the safe side, on top of rule 3 of section 5: more than one print bed, another layer height on an object, a volume or a height range (and a variable layer height), and copies of an object at different heights.
+  A raft set on an object counts as a raft.
+- The first colour painted nowhere while the second is painted: saving is refused. Rule 1 would have printed those areas in the first colour.
+- After another program moved the model, no colour change is added or saved until the file is opened again.
+- "first" also moves the bare surface that the toolhead prints, and is not offered when a mix uses the toolhead.
+- "Checked" only shows when the sliced copy and the file say the same; a height that moves on opening has to be saved.
+- The *Print* tab also shows what was found about the changes of the file on opening. The page showed no warnings before.
+- `plain` of `match_color` does not know second colours. Looks leave them out.
+
+**New texts.**
+
+- "Not with more than one print bed." "Not with copies at different heights." "Not with different layer heights in one print."
+- "Toolhead N has nothing left in FIRST, so LATER would come out as FIRST. Paint something in FIRST, or repaint the areas in LATER."
+- "REASON Repaint the areas in COLOUR first." when changes became impossible after the colour was added.
+- "The model was moved or resized in the file since it was opened. Open the file again before saving: a toolhead has a second colour, and its height would be wrong."
+- "Save first: your file does not have this yet. Then check the print again."
+- On opening: "The colour change of toolhead N is at X mm in the file, which does not fit. PaintPilot puts it at Y mm. Save to have that in the file." (or "It is taken out when you save.");
+  "Toolhead N changes colour at X mm, through paint. It is shown as it prints. It can be saved as long as the paint of that toolhead stays as it is.";
+  "Toolhead N changes colour at X mm, and a mix that uses it goes higher. Above the change the mix prints another colour, which PaintPilot does not show.";
+  "The file has a colour change that PaintPilot does not show. REASON It stays in the file as it is."
+- From the tools: "Toolhead N has a colour change already, and it can have one." "Toolhead N has no colour change." "Number N is a mix already, so toolhead T cannot have a second colour." "no free number left for a mix"
+  "z_to must not be below z_from" "extra is 'first' (the new colour is loaded at the start) or 'later' (during the print)"
+
+**Measured, on a Mac with PrusaSlicer 3.0.0-beta1.**
+
+- One conversation with the real Claude Code (Sonnet), on a head of 60 mm from `tests/scenes.py` on the XL 5T: a proposal with toolhead and height and nothing painted; after "yes" both colours, the change at 39.0 mm.
+  *Check the print* gave the "Checked" line, the G-code has one `M600` there with that toolhead active, and `--export-3mf` keeps the change.
+- Random runs on the final code: 171 of 171 combinations that had a change were right (layer height, first layer, toolhead, size, sunk, floating, flat bottom, copies).
+- The page was looked at with a stand-in at 1280 and 800 pixels wide.
+
+**Review.** Three rounds: FIX, FIX, then LAND on `e3ac3cd`. Open follow-ups:
+
+- A: an underside that alone has the first colour can print in the second when that starts less than about 0.5 mm above it (see `docs/TESTED.md`). The formula of rule 1 is the cause: an underside should count one layer higher.
+- B: after a move by another program, opening again can lose unsaved paint. `self.moved` should be set from the comparison each time, and the text should say that unsaved paint may not come back.
+- C: the text under "Do not print this" blames PrusaSlicer also when another program added the change.
+
+**Not tested:** the PrusaSlicer window and its preview; a real print (a small one first, by waldo, section 10); a second conversation with the AI, and the AI's answer to trouble; a file really changed or copied in PrusaSlicer's
+window; variable layer height from a real project; other printers than the XL; Safari and Firefox; the page on Windows and Linux.

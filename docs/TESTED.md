@@ -28,6 +28,8 @@ Tested with **PrusaSlicer 3.0.0-beta1**. Times are from a Mac with Apple silicon
 
 ## Known limits
 
+- A flat underside can print in the wrong colour while the page says *Checked*: when only that underside has the first colour of a toolhead, and its second colour starts less than about 0.5 mm above it, with a thin strip of another colour between. Measured with layers of 0.2 mm: a second colour from 0.25 or 0.45 mm goes wrong, from 0.62 mm it is right.
+- After another program moved the model in the file, opening it again can lose paint that was not saved yet (measured with a move of 5 mm down). To keep it: before you open it again, paint the areas of the second colour in a number that is not used yet, remove the colour change, save, open again and add the change again. Moving the model back in the file does not help until the file is opened again.
 - *Checked* stays on the page when another program changes the file after the check, until the page refreshes or the print is checked again.
 - With a colour change, the check after a message can paint a small unpainted spot in a colour that reaches across the change. The *Print* tab then says so, and saving is refused until it is repainted or undone.
 - Colours that do not follow the shape, such as stripes or a camouflage pattern, have to be drawn by hand or described place by place.
