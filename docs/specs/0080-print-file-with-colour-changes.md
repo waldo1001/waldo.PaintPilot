@@ -1,8 +1,8 @@
 ---
 issue: 80
 title: PaintPilot makes the print file when a toolhead changes colour
-status: draft
-approved:
+status: approved
+approved: 2026-12-31, by waldo in the chat with Claude, who asked "Do you approve spec 0080 as written?": "I want to test PaintPilot, so yes, I DO want to create the file with paintpilot when it's fixed"
 depends: [63]
 ---
 
@@ -93,7 +93,7 @@ A model of `tests/scenes.py` on the XL 5T with one change: *Save*, *Make the G-c
 
 - This goes before the other work: waldo in the chat with Claude, 2026-12-31: "Make sure this fix goes in first".
 
-Proposed by Claude, to be approved with the spec:
+Proposed by Claude, approved with the spec:
 
 - **PaintPilot makes the G-code**, because that way is proven. The other way is to write the change as custom G-code that the window keeps. Then its preview still shows the first colour, and whether the printer changes the right toolhead is not known.
 - **Text G-code, not binary**, because the check reads text. The file is larger.
