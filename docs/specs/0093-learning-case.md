@@ -1,7 +1,7 @@
 ---
 issue: 93
 title: Save a learning case from a chat and score a check against it
-status: approved
+status: built
 approved: 2027-01-01, by waldo in the chat with Claude, who asked "Do you approve spec 0093 as written?": "yes, approve 0093 and push the parallel-tests branch"
 depends: []
 ---
@@ -290,3 +290,26 @@ Not tried: the button, the route and `tools/case.py` themselves. What was tried 
 - Cases are about the size of the project each (43 MB for the bust) and are never removed by PaintPilot: delete old ones by hand.
 
 ## 11. Built
+
+Built on branch `spec/0093-learning-case`, 2027-01-01, after 0085.
+
+**What was built**, as in section 5: `cases.py`, `recall` with `found`, `POST /api/case` and `reveal` by its word, the section in the page, `tools/case.py`, the line in `AGENTS.md`. D21 was already in `docs/DECISIONS.md`. `README.md`, `CHANGELOG.md` and `docs/TESTED.md` are changed.
+
+**Beside the contract:**
+
+- `web.py` holds the lock of the `Keeper` while a case is saved. The `Keeper` writes the same memory file in the background, and `memory.write` has one temporary name per process. `cases.save` also takes a lock of its own, that of the chat and that of the session, in the order of `send`.
+- A place may have a key `count`. The tour gives one place, and its `places` column is the `stops` of `inspect`.
+- The JSON of `--json`: `case` is `{"name", "triangles"}`, `marks` is `{"counting", "all"}`, `marks` of a row is `{"found", "of"}`, and `end` is null for the end of the history.
+- One line of style in `index.html` for the new section.
+- `test_a_mark_close_by_counts` uses `cube(cells=60)`: on a cube of 3 cells no middle of a neighbour is within 0.3 mm of a point on the marked triangle. One test is added: no project open.
+
+**Measured:** the smoke of section 8 in headless Chromium, on the made-up chest saved as an own project (9,316 triangles), with a stand-in for Claude Code. A strap was painted wrong by hand, marked, repaired with a bucket fill and saved. The case is 0.1 MB, `history.zip` in it has the file name as `path` and neither the temporary folder nor the id of the conversation. `tools/case.py` gave 1 of 1 mark, 1646.15 mm2 repaired and five rows; only `tour` lists the spot. It took 26.3 s for the tour and 1.2 s for `after_message`, on a computer that was also doing other work. The named mutation made `test_nothing_personal_is_in_a_case` fail.
+
+**Not tested:** a case of a real model or of the bust; the real Claude Code; the real file manager (*Show in folder* was replaced); Windows, Linux, Safari and Firefox.
+
+**Seen while building, not covered by this spec:**
+
+- A repair made with Undo (by the button, *Take this back* or the AI's `undo`) cannot be measured. The steps that were undone are not what `restore` goes back over, so the paint at the start lacks the flaw: on a cube the mark was `not there at the start` and the repaired area 0.
+- A chat whose older messages lost their `before` (the project was changed by another program) can be saved, but `tools/case.py` ends with a Python error when the start, the end or the message before the start is such a message.
+- A message or answer that itself names the folder of the project keeps it: only the keys are filtered, not the text. Criterion 3 does not hold for such a chat.
+- A project that another program wrote after it was opened can be saved as a case; the tool then says that the history does not fit.
