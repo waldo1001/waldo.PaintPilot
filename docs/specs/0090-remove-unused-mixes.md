@@ -1,8 +1,8 @@
 ---
 issue: 90
 title: Colour mixes that nothing uses can be removed
-status: draft
-approved:
+status: approved
+approved: 2027-01-01, by waldo in the chat with Claude, who asked "Do you approve the changed spec 0090 as written?": "Yes, approve 0090". The first text was approved the same day, to "Do you approve specs 0085, 0086, 0087 and 0090 as written?": "yes, approve all four and open the pull request"
 depends: []
 ---
 
