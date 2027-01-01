@@ -173,7 +173,11 @@ def extra(mesh, width: float, first: np.ndarray, stops: list[dict], table: np.nd
     """More close-ups, for surface ``near`` a colour border that none of ``stops`` shows. They are added to ``stops``
     and ``first`` is filled in place. Returns the added ones."""
     toward = all_directions()
-    sides, ups = axes(toward)
+    # Across the picture as the camera of the stop has it, so that a tile lies inside it. Not ``hollows.axes``: that
+    # turns the tiles of a steep direction against the picture.
+    turn = np.arctan2(toward[:, 0], -toward[:, 1])
+    sides = np.stack([np.cos(turn), np.sin(turn), np.zeros(len(toward))], 1)
+    ups = np.cross(toward, sides)
     tile = 0.92 * width
     before = len(stops)
     for round_ in (range(len(angles())), range(len(angles()), len(toward))):
@@ -198,7 +202,7 @@ def extra(mesh, width: float, first: np.ndarray, stops: list[dict], table: np.nd
             first[also[(where[0] == mine[0]) & (where[1] == mine[1])]] = len(stops)
             first[new] = len(stops)
             stops.append({
-                "azimuth": float(np.degrees(np.arctan2(toward[d, 0], -toward[d, 1]))),
+                "azimuth": float(np.degrees(turn[d])),
                 "elevation": float(np.degrees(np.arcsin(np.clip(toward[d, 2], -1, 1)))),
                 "center": sides[d] * u + ups[d] * v + toward[d] * depth, "extra": True,
             })

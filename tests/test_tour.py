@@ -111,3 +111,37 @@ def test_a_repair_in_a_tour_keeps_the_stops(head):
     head.fill_all(2)
     head.inspect()
     assert head.tour[1] is stops and len(stops) == count
+
+
+def test_an_extra_close_up_has_its_surface_inside_the_picture(open_mesh):
+    raw, truth = scenes.make("medallion")
+    session = open_mesh(raw)
+    color = truth % 5 + 1
+    session._commit("all", -1, [session.paint.fill_change(color == c, c) for c in range(1, 6)])
+    session.inspect(width_mm=5)
+    _, stops, first = session.tour
+    near = session._near_border()
+    rows = []
+    for start in range(session.tour_fixed, len(stops), 9):
+        rows += session.inspect(start=start)["views"]
+    assert rows
+    short = []
+    for row in rows:
+        camera = session.cameras[row["view"]]
+        mine = np.flatnonzero((first == row["stop"]) & near)
+        x, y = camera.project(session.mesh.centers[mine])[:, :2].T
+        inside = mine[(x >= 0) & (x <= camera.width) & (y >= 0) & (y <= camera.height)]
+        area = float(session.mesh.areas[inside].sum())
+        if area < tour.SMALLEST_EXTRA:
+            short.append((row["stop"], row["azimuth"], row["elevation"], round(area, 3)))
+    assert not short
+
+
+def test_the_angles_of_the_answer_have_one_decimal(head):
+    head.inspect()
+    stops = head.tour[1]
+    rows = head.inspect(start=head.tour_fixed)["views"]
+    for row in rows:
+        stop = stops[row["stop"]]
+        assert (row["azimuth"], row["elevation"]) == (round(stop["azimuth"], 1), round(stop["elevation"], 1))
+    assert any((stops[r["stop"]]["azimuth"], stops[r["stop"]]["elevation"]) != (r["azimuth"], r["elevation"]) for r in rows)  # the stop keeps its own

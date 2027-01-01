@@ -547,7 +547,7 @@ class PartTools:
                 )
                 small = self.picture(view, grid=False).resize((520, 520), Image.Resampling.LANCZOS)
                 pictures.append(views.draw_numbers(small, [(24, 16, view)]))
-                rows.append({"stop": i, "view": view, "azimuth": stop["azimuth"], "elevation": stop["elevation"]})
+                rows.append({"stop": i, "view": view, "azimuth": round(stop["azimuth"], 1), "elevation": round(stop["elevation"], 1)})
                 self.toured.add(i)
             if left and len(self.toured) == len(stops):
                 self.shown_at = (self._place(), self.operations)

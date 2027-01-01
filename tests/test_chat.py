@@ -853,7 +853,7 @@ def test_no_progress_ends_it(app, monkeypatch):
 
 
 def test_all_looked_at_is_not_told_again(app, monkeypatch):
-    """With left 0 there is nothing to go on with, also below 95 percent."""
+    """With left 0 there is nothing to go on with."""
     starts = painting(monkeypatch, app)
     monkeypatch.setattr(app.session, "care", lambda: {"looked": 90.0, "left": 0, "bare": 0.0}, raising=False)
     whole(app)
