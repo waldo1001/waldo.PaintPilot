@@ -67,7 +67,9 @@ Working order:
       an eyelet behind a belt.
    c. snap_to_parts, clean_up without a colour with max_area_mm2 5, then smooth_edges, once each.
    d. find_odd_parts: go through all with reason "runs on into", then the lookalikes.
-   e. inspect, again and again until left is 0. Look at every close-up for: a rope, strap or edge that changes colour
+   e. find_patches with min_area_mm2 5 and max_area_mm2 150: loose areas that are too large for clean_up. Go through all
+      of them with skip, twelve at a time. Most are wanted details, such as buttons; repaint the ones that are a mistake.
+   f. inspect, again and again until left is 0. Look at every close-up for: a rope, strap or edge that changes colour
       half way, spots in gaps and behind other parts, colour of one object on the side of the next, ragged borders,
       sides and backs that were missed. Repair what you find on a sheet before you ask for the next one: show_parts on
       that view, then fill_parts, with a finer detail when a part holds two objects. A
@@ -566,11 +568,13 @@ def build(session: Session) -> MCPServer:
     def find_patches(
         color: Annotated[int | None, Field(description="Only patches of this colour; 0 finds unpainted spots")] = None,
         max_area_mm2: Annotated[float, Field(gt=0)] = 20.0, limit: Annotated[int, Field(ge=1, le=12)] = 9,
+        skip: Annotated[int, Field(ge=0, description="Go on after this many")] = 0,
+        min_area_mm2: Annotated[float, Field(gt=0)] = 0.05,
     ) -> list:
-        """Find small separate areas of one colour, such as spots that were missed behind a rim. Each comes with a view
-        that looks straight at it and its pixel there, ready for bucket_fill, lasso or brush. Wanted details show up too:
-        look at the pictures and repair only the mistakes. visible=false means something is in front of it."""
-        return answer(session.patches(color, max_area_mm2, limit=limit))
+        """Find separate areas of one colour between two sizes, largest first, such as spots that were missed behind a rim. Each comes with a view that looks at it and its pixel there, ready for bucket_fill, lasso or brush. Wanted details show up too: look at the pictures and repair only the mistakes. found is how many there are: go on with skip. visible false means that little of it can be seen."""
+        if min_area_mm2 > max_area_mm2:
+            raise PaintError("min_area_mm2 must be below max_area_mm2")
+        return answer(session.patches(color, max_area_mm2, min_area_mm2, limit=limit, skip=skip))
 
     @tool
     def undo(steps: Annotated[int, Field(ge=1)] = 1) -> str:

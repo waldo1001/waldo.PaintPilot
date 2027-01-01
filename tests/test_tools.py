@@ -377,6 +377,75 @@ def test_the_tour_of_the_tool_is_the_tour_of_inspect(open_mesh):
     assert case.count(places) == session.inspect()["stops"] and len(places) == 1 and places[0]["color"] is None
 
 
+# Widths of the squares of the cube of the islands, in mm. The squares of one even grid are all as large and none
+# is below 5 mm2, so the grid lines are moved. Every island gets another size.
+WIDTHS = (1.5, 1.8, 2.1, 2.4, 2.7, 3.0, 3.3, 3.6, 4.0, 4.4, 5.2, 6.0)
+
+
+def islands_cube():
+    """``cube(40, cells=12)`` with the grid lines of ``WIDTHS`` and the squares that are islands: 15, 3 of them
+    below 5 mm2. Returns vertices, triangles and one mask of triangles per island."""
+    vertices, triangles = cube(40.0, cells=12)
+    low = np.array([-20.0, -20.0, 0.0])
+    lines = np.concatenate([[0.0], np.cumsum(WIDTHS)])
+    step = np.rint((vertices - low) * 12 / 40).astype(int)
+    vertices = lines[step] + low
+    centers = step[triangles].mean(1)  # in cells
+
+    def square(axis, side, i, cells):
+        u, v = (axis + 1) % 3, (axis + 2) % 3
+        inside = (centers[:, axis] == side * 12)
+        for at in (u, v):
+            inside &= (centers[:, at] > i) & (centers[:, at] < i + cells)
+        return inside
+
+    islands = [square(2, 1, i, 1) for i in range(0, 12, 2)] + [square(2, 0, i, 1) for i in range(1, 12, 2)]
+    islands += [square(0, 1, i, 2) for i in (2, 6, 9)]
+    return vertices, triangles, islands
+
+
+@pytest.fixture
+def speckled(open_mesh):
+    vertices, triangles, islands = islands_cube()
+    session = open_mesh((vertices, triangles))
+    session._commit("all", -1, [session.paint.fill_change(np.ones(len(triangles), bool), 1)])
+    session._commit("islands", -1, [session.paint.fill_change(np.any(islands, axis=0), 2)])
+    assert sum(float(session.mesh.areas[i].sum()) < 5 for i in islands) == 3
+    return session
+
+
+def without_view(rows):
+    return [{k: v for k, v in row.items() if k != "view"} for row in rows]
+
+
+def test_patches_go_on_with_skip(speckled):
+    first = speckled.patches(max_area=150, limit=12)
+    second = speckled.patches(max_area=150, limit=12, skip=12)
+    assert [r["patch"] for r in first["patches"]] == list(range(1, 13))
+    assert [r["patch"] for r in second["patches"]] == [13, 14, 15]
+    sizes = [r["area_mm2"] for r in first["patches"] + second["patches"]]
+    assert all(a > b for a, b in zip(sizes, sizes[1:]))
+    assert first["found"] == second["found"] == 15 and first["total_mm2"] == second["total_mm2"]
+    assert first["skipped"] == 0 and second["skipped"] == 12
+
+
+def test_patches_from_a_smallest_size(speckled):
+    found = speckled.patches(max_area=150, min_area=5, limit=12)
+    assert found["found"] == 12 and all(r["area_mm2"] >= 5 for r in found["patches"])
+
+
+def test_a_skip_past_the_end_is_empty(speckled):
+    found = speckled.patches(max_area=150, skip=40)
+    assert found["patches"] == [] and "image" not in found and found["found"] == 15 and found["skipped"] == 40
+
+
+def test_patches_without_new_arguments_are_as_before(speckled):
+    plain = speckled.patches()
+    more = speckled.patches(limit=12)
+    assert len(plain["patches"]) == 9 and len(more["patches"]) > 9 and plain["skipped"] == 0
+    assert without_view(plain["patches"]) == without_view(more["patches"][:9])
+
+
 def with_settings(path, change):
     """Write what ``change`` does to the settings into the project file, as PrusaSlicer would have saved it."""
     with zipfile.ZipFile(path) as z:
