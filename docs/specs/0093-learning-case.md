@@ -304,7 +304,7 @@ Built on branch `spec/0093-learning-case`, 2027-01-01, after 0085.
 - A place may have a key `count`. The tour gives one place, and its `places` column is the `stops` of `inspect`.
 - The JSON of `--json`: `case` is `{"name", "triangles"}`, `marks` is `{"counting", "all"}`, `marks` of a row is `{"found", "of"}`, and `end` is null for the end of the history.
 - One line of style in `index.html` for the new section.
-- `test_a_mark_close_by_counts` uses `cube(cells=60)`: on a cube of 3 cells no middle of a neighbour is within 0.3 mm of a point on the marked triangle. One test is added: no project open.
+- `test_a_mark_close_by_counts` uses `cube(cells=60)`: on a cube of 3 cells no middle of a neighbour is within 0.3 mm of a point on the marked triangle. Eight tests are added: no project open, a folder that is the root of a disk, two on the locks in `test_cases.py`, one on the lock of the `Keeper`, and three on a message without `before`.
 
 **Measured:** the smoke of section 8 in headless Chromium, on the made-up chest saved as an own project (9,316 triangles), with a stand-in for Claude Code. A strap was painted wrong by hand, marked, repaired with a bucket fill and saved. The case is 0.1 MB, `history.zip` in it has the file name as `path` and neither the temporary folder nor the id of the conversation. `tools/case.py` gave 1 of 1 mark, 1646.15 mm2 repaired and five rows; only `tour` lists the spot. It took 26.3 s for the tour and 1.2 s for `after_message`, on a computer that was also doing other work. The named mutation made `test_nothing_personal_is_in_a_case` fail.
 
