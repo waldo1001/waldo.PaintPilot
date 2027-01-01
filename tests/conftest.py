@@ -1,9 +1,15 @@
 """Small generated meshes. No model files are kept in the repo."""
 
 import json
+import os
 import threading
 import time
 import zipfile
+
+# Before OpenMP is loaded: its threads (numba's on Linux and Windows) sleep while they wait, and do not spin. With one
+# test worker per core, spinning threads of the workers held the cores that others needed, and tests of a second took
+# over a minute on a CI runner.
+os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
 
 import numpy as np
 import pytest
