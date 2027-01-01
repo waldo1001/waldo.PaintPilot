@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import sys
 import tomllib
@@ -9,6 +10,9 @@ import numpy as np
 import pytest
 from conftest import cube, write_project3
 from test_cases import BACK, FRONT, a_case, a_chat, an_open_chat, flaw_and_repair, say, stroke
+
+from paintpilot import project3
+from paintpilot.session import Session
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "tools"))
 import case
@@ -91,6 +95,77 @@ def test_the_text_on_pypi():
     assert readme == "docs/PYPI.md"
     links = re.findall(r"\]\(([^)]*)\)", (ROOT / readme).read_text(encoding="utf-8"))
     assert links and all(link.startswith("https://") for link in links)
+
+
+def three_mixes(s):
+    return [s.define_mix([(1, 1), (t, 1)])["id"] for t in (2, 3, 4)]
+
+
+def kept(s):
+    return [(m["id"], m["components"]) for m in s.palette.mixes]
+
+
+def test_unused_mixes_are_removed(open_mesh):
+    s = open_mesh(cube(cells=3))
+    first, second, third = three_mixes(s)
+    s.height_band(6, 12, third)
+    states = s.paint.states.copy()
+    out = s.remove_unused_mixes()
+    assert out["removed"] == [first, second] and out["left"] == 1
+    assert [m["id"] for m in s.palette.mixes] == [third]
+    np.testing.assert_array_equal(s.paint.states, states)
+
+
+def test_undo_brings_the_mixes_back(open_mesh):
+    s = open_mesh(cube(cells=3))
+    third = three_mixes(s)[2]
+    s.height_band(6, 12, third)
+    before = kept(s)
+    s.remove_unused_mixes()
+    s.undo()
+    assert sorted(kept(s)) == before
+    s.redo()
+    assert [m["id"] for m in s.palette.mixes] == [third]
+
+
+def test_nothing_to_remove_adds_no_step(open_mesh):
+    s = open_mesh(cube(cells=3))
+
+    def nothing():
+        before = s.operations, len(s.done), s.version, kept(s)
+        out = s.remove_unused_mixes()
+        assert out["removed"] == [] and out["note"] == "Every mix in the list is used."
+        assert (s.operations, len(s.done), s.version, kept(s)) == before
+        return out["left"]
+
+    assert nothing() == 0
+    for low, mix in zip((0, 6, 12), three_mixes(s)):
+        s.height_band(low, low + 6, mix)
+    assert nothing() == 3
+
+
+def test_a_mix_on_a_split_triangle_stays(open_mesh):
+    s = open_mesh(cube(cells=3))
+    mix = s.define_mix([(1, 1), (2, 1)])["id"]
+    s.brush(s.look("front"), [(500, 500)], mix, 1.0)
+    assert not (s.paint.states == mix).any() and (s.paint.leaves().state == mix).any()  # only pieces
+    assert mix not in s.unused_mixes()
+    assert s.remove_unused_mixes()["removed"] == []
+
+
+def test_the_project_keeps_the_mixes_that_are_left(open_mesh, tmp_path):
+    s = open_mesh(cube(cells=3))
+    third = three_mixes(s)[2]
+    s.height_band(6, 12, third)
+    s.save()
+    s.remove_unused_mixes()
+    path = s.save(str(tmp_path / "left.3mf"))["saved"]
+    assert [m["id"] for m in project3.read(path).mixes] == [third]
+    again = Session()
+    again.open(path)
+    assert [m["id"] for m in again.palette.mixes] == [third]
+    np.testing.assert_array_equal(again.paint.states, s.paint.states)
+    assert again.paint.trees.keys() == s.paint.trees.keys()
 
 
 def scored(case_file, tmp_path, *arguments):
@@ -369,3 +444,74 @@ def test_patches_without_new_arguments_are_as_before(speckled):
     more = speckled.patches(limit=12)
     assert len(plain["patches"]) == 9 and len(more["patches"]) > 9 and plain["skipped"] == 0
     assert without_view(plain["patches"]) == without_view(more["patches"][:9])
+
+
+def with_settings(path, change):
+    """Write what ``change`` does to the settings into the project file, as PrusaSlicer would have saved it."""
+    with zipfile.ZipFile(path) as z:
+        entries = {name: z.read(name) for name in z.namelist()}
+    told = json.loads(entries[project3.PROJECT])
+    change(told["objects"][0], told["config_containers"][0]["configuration"])
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in entries.items():
+            z.writestr(name, json.dumps(told) if name == project3.PROJECT else data)
+    return path
+
+
+def toolhead_project(tmp_path, change):
+    s = Session()
+    s.open(with_settings(write_project3(tmp_path / "a.3mf", [cube(cells=3)]), change))
+    return s
+
+
+TOOLHEAD_PLACES = {
+    "object extruder": lambda thing, configuration: thing["object_settings"].update(extruder=6),
+    "object perimeters": lambda thing, configuration: thing["object_settings"].update(perimeter_extruder=6),
+    "part": lambda thing, configuration: thing["volumes"][0].update(volume_settings={"extruder": 6}),
+    "modifier": lambda thing, configuration: thing["volumes"].append({"id": 99, "type": "ParameterModifier", "volume_settings": {"extruder": 6}}),
+    "height range": lambda thing, configuration: thing.update(ranges=[{"configuration": {"extruder": 6}}]),
+    "print settings": lambda thing, configuration: configuration["print_settings"].update(perimeter_extruder=6),
+    "print mode": lambda thing, configuration: configuration.update(macro_overrides={"draft": {"overrides": {"perimeter_extruder": 6}}}),
+}
+
+
+@pytest.mark.parametrize("place", TOOLHEAD_PLACES)
+def test_a_mix_that_is_a_toolhead_stays(tmp_path, place):
+    s = toolhead_project(tmp_path, TOOLHEAD_PLACES[place])
+    assert [s.define_mix([(1, 1), (t, 1)])["id"] for t in (2, 3)] == [6, 7]
+    assert s.project.named == [6]
+    out = s.remove_unused_mixes()
+    assert out["removed"] == [7] and out["left"] == 1
+    assert out["kept_as_toolhead"] == [6] and "the user first chooses another toolhead there" in out["why_kept"]
+    before = s.operations, len(s.done), s.version
+    again = s.remove_unused_mixes()
+    assert again["removed"] == [] and again["kept_as_toolhead"] == [6] and "why_kept" in again
+    assert (s.operations, len(s.done), s.version) == before
+
+
+def test_a_painted_toolhead_mix_needs_no_reason(tmp_path):
+    s = toolhead_project(tmp_path, TOOLHEAD_PLACES["object extruder"])
+    s.define_mix([(1, 1), (2, 1)])
+    s.fill_all(6)
+    out = s.remove_unused_mixes()
+    assert out["removed"] == [] and "kept_as_toolhead" not in out and "why_kept" not in out
+    assert s.toolhead_mixes() == []
+
+
+def test_a_toolhead_that_another_program_chose_is_seen_when_saving(open_mesh):
+    s = open_mesh(cube(cells=3))
+    assert [s.define_mix([(1, 1), (t, 1)])["id"] for t in (2, 3)] == [6, 7]
+    s.save()
+
+    def outside(toolhead):
+        """Another program changes the toolhead of the object, and the paint is saved over the newer file."""
+        with_settings(s.project.path, lambda thing, configuration: thing["object_settings"].update(extruder=toolhead))
+        later = s.stamp + 10_000_000_000  # a file system with coarse times must see a newer file too
+        os.utime(s.project.path, ns=(later, later))
+        s.save(overwrite_newer=True)
+
+    outside(6)
+    out = s.remove_unused_mixes()
+    assert out["removed"] == [7] and out["kept_as_toolhead"] == [6]
+    outside(1)
+    assert s.toolhead_mixes() == [] and s.remove_unused_mixes()["removed"] == [6]

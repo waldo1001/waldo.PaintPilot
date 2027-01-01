@@ -92,7 +92,7 @@ NOT_ALLOWED = ("open_project", "study_picture", "create_project", "list_printers
 STEPS = {
     "render_view": "Looking", "look_around": "Looking around", "inspect": "Checking up close", "show_parts": "Finding the parts",
     "show_regions": "Finding the parts", "streak": "Painting streaks", "match_color": "Working out the colour", "define_mix": "Mixing a colour",
-    "set_toolhead_color": "Changing a filament colour", "list_palette": "Looking at the colours", "paint_stats": "Measuring",
+    "set_toolhead_color": "Changing a filament colour", "remove_unused_mixes": "Tidying the colours", "list_palette": "Looking at the colours", "paint_stats": "Measuring",
     "undo": "Taking a step back", "save_project": "Saving", "find_half_painted": "Checking the work", "find_odd_parts": "Checking the work",
     "color_change_options": "Looking for a free toolhead", "add_color_change": "Adding a colour change",
     "remove_color_change": "Taking a colour change away", "find_patches": "Looking for missed spots", "show_variations": "Making variations", "name_thing": "Remembering names", "list_filaments": "Looking at your filaments", "study_picture": "Studying the picture",

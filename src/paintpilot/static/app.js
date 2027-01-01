@@ -319,6 +319,15 @@ function showPalette() {
   }));
 }
 
+function showUnused(unused, kept) {
+  const mixes = palette.filter((p) => p.components).length;
+  const n = unused.length, k = kept.length;
+  $('unusedMixes').replaceChildren(
+    ...(n ? [element('p', {}, n === 1 ? `1 of ${mixes} mixes is not used on the model. It does not change the print.` : `${n} of ${mixes} mixes are not used on the model. They do not change the print.`)] : []),
+    ...(k ? [element('p', {}, k === 1 ? '1 mix is not painted, but a setting in PrusaSlicer uses it as a toolhead, so it stays.' : `${k} mixes are not painted, but settings in PrusaSlicer use them as toolheads, so they stay.`)] : []),
+    ...(n ? [element('button', { onclick: async (e) => { e.target.disabled = true; await operate('remove_unused_mixes'); e.target.disabled = false; } }, 'Remove unused mixes')] : []));
+}
+
 $('match').onclick = async () => {
   const found = await operate('match_color', { color: $('wanted').value });
   if (!found?.options) return;
@@ -370,7 +379,7 @@ async function refresh() {
   names = state.names; showQuick();
   changes = state.changes;
   changeNotes = state.change_notes;
-  stats = state.stats; showPalette(); showLog(state.log); $('save').classList.toggle('unsaved', state.unsaved); $('save').title = state.unsaved ? 'There is paint that is not saved' : 'Everything is saved';
+  stats = state.stats; showPalette(); showUnused(state.unused_mixes, state.toolhead_mixes); showLog(state.log); $('save').classList.toggle('unsaved', state.unsaved); $('save').title = state.unsaved ? 'There is paint that is not saved' : 'Everything is saved';
   if (follow && state.camera) {
     const c = state.camera;
     look(c.azimuth, c.elevation, c.target, c.scale * Math.min(stage.clientWidth / c.width, stage.clientHeight / c.height));

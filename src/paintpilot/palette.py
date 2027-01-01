@@ -86,6 +86,9 @@ class Palette:
         return [tuple((p["extruder"], p["ratio"]) for p in m["components"]) for m in self.mixes
                 if m.get("kind", "fullspectrum") == "fullspectrum" and not m.get("color")]
 
+    def remove_mixes(self, numbers) -> None:
+        self.mixes = [m for m in self.mixes if m["id"] not in numbers]
+
     def define_mix(self, components: list[tuple[int, float]], color: str | None = None, mix_id: int | None = None) -> int:
         """Add a blend, or replace the one with ``mix_id``. Ratios are rounded to whole percents."""
         if not 2 <= len(components) <= MAX_COMPONENTS:

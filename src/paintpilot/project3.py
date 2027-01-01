@@ -66,6 +66,7 @@ class Project:
     first_layer: list[float] = field(default_factory=list)  # per toolhead, in mm
     other_heights: list[float] = field(default_factory=list)  # of other custom G-code, such as a pause
     change_note: str = ""  # a colour change of the file that is not shown; also in warnings
+    named: list[int] = field(default_factory=list)  # every number a setting has as its toolhead
 
 
 def _path_attribute(element: ET.Element) -> str | None:
@@ -138,6 +139,14 @@ def _own_settings(objects: list[dict]) -> list[dict]:
     return [found for thing in objects
             for found in (thing.get("object_settings"), *(v.get("volume_settings") for v in thing.get("volumes") or []),
                           *(r.get("configuration") for r in thing.get("ranges") or [])) if found]
+
+
+def _named(configuration: dict, objects: list[dict]) -> list[int]:
+    """Every number that a setting has as its toolhead: of the print, a print mode, an object, a part or a height range."""
+    modes = [(mode or {}).get("overrides") for mode in (configuration.get("macro_overrides") or {}).values()]
+    return sorted({value for found in (configuration.get("print_settings"), *modes, *_own_settings(objects)) if found
+                   for key, value in found.items()
+                   if (key == "extruder" or key.endswith("_extruder")) and type(value) is int and value > 0})
 
 
 def _cannot_change(configuration: dict, tools: int, unknown: bool, beds: int, uneven_copies: bool, objects: list[dict], layer: float) -> str:
@@ -302,6 +311,7 @@ def _read(path: str) -> Project:
             first_layer=first_layer,
             other_heights=other,
             change_note=note,
+            named=_named(configuration, project.get("objects", [])),
         )
 
 

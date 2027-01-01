@@ -150,3 +150,16 @@ def test_empty_dropbox_placeholder_is_explained(tmp_path):
     (tmp_path / "x.3mf").touch()
     with pytest.raises(PaintError, match="offline"):
         Session().open(str(tmp_path / "x.3mf"))
+
+
+def test_settings_without_a_toolhead_name_nothing(tmp_path):
+    path = write_project3(tmp_path / "a.3mf", [cube(cells=2)])
+    with zipfile.ZipFile(path) as z:
+        entries = {name: z.read(name) for name in z.namelist()}
+    told = json.loads(entries[project3.PROJECT])
+    told["objects"][0]["object_settings"] = {"extruder": 0, "perimeter_extruder": "6"}
+    told["config_containers"][0]["configuration"]["macro_overrides"] = None
+    with zipfile.ZipFile(path, "w") as z:
+        for name, data in entries.items():
+            z.writestr(name, json.dumps(told) if name == project3.PROJECT else data)
+    assert project3.read(path).named == []
