@@ -1,7 +1,7 @@
 ---
 issue: 85
 title: A check of the whole model also looks at colour borders that are hard to reach, and says how much it really saw
-status: approved
+status: built
 approved: 2027-01-01, by waldo in the chat with Claude, who asked "Do you approve specs 0085, 0086, 0087 and 0090 as written?": "yes, approve all four and open the pull request"
 depends: []
 ---
@@ -174,3 +174,44 @@ Not tried: whether the AI notices a mistake in these close-ups. The measurement 
 One check of the whole model on a real figure after this is built: does it find what he would have marked, and is the time acceptable.
 
 ## 11. Built
+
+Built on branch `spec/0085-the-check-looks-at-hidden-borders`, 2027-01-01.
+
+**What was built**, as in section 5. `tour.py` has `all_directions`, `sights`, `seen_from`, `can_be_seen` and `extra`; `plan` shares its tiles and its choice of the best tile with `extra`. `parttools.py` has `_sights`, `_near_border` and `_plan_extras`. `chat.py`, the tool description and step 6e, `CHANGELOG.md` and `docs/TESTED.md` are changed.
+
+- When a new tour starts inside `inspect` by itself (all was shown, then painted), the extra close-ups are planned after that start. A test for this is added to those of section 7.
+- `tour.extra` adds to `stops` and returns the added ones.
+- `extra` takes the two directions across a picture from the camera of the stop, not from `hollows.axes` as `plan` does. For a steep direction `hollows.axes` turns a tile against the picture, and surface was then credited that was not in it. `plan` is not changed.
+- The answer of `inspect` gives `azimuth` and `elevation` with one decimal. The stops keep their own numbers.
+- In `tests/test_chat.py` two helpers changed too: the stand-in for `care` now has fewer close-ups left when more was looked at, and the made-up half looked tour credits half of the surface that can be seen, not half of all triangles.
+
+**Measured with the built code** on the five models of `tests/scenes.py`, close-ups of 12 mm, object number modulo 5 plus 1 as the colour. The table of section 4 does not say which colours it used, so differences are expected.
+
+| Model | Close-ups now | Of what can be seen | Extra close-ups, 50 + 192 directions | Then seen | Near a border seen |
+|---|---|---|---|---|---|
+| rope | 16 | 97.3% | 6 + 0 | 99.1% | 99.5% |
+| medallion | 16 | 97.3% | 6 + 1 | 99.8% | 99.7% |
+| feathers | 16 | 97.1% | 5 + 1 | 98.8% | 98.6% |
+| head | 15 | 97.2% | 7 + 0 | 99.4% | 99.3% |
+| housing | 15 | 97.3% | 4 + 0 | 98.7% | 99.6% |
+
+`plan` gave the same stops and the same `first` as the code before, on all five models, at widths of 12 mm (smallest 3 mm2), 9 mm (0.3 mm2) and 20 mm (3 mm2).
+
+The named mutation (tiles of all unshown triangles, without `near`) made `test_one_colour_has_no_extra_close_ups` fail, with 25 stops where the plan gives 15, and four other tests too.
+
+**Looked at:** the sheets of the last two calls of `inspect` on `head`, painted per object. The seven extra close-ups each show a border between two colours, under the strap or at the edge of an ear; none is empty. Also one steep extra close-up (elevation 65) by itself: borders of the strap and of two beads.
+
+**Seen while measuring**, on the five models at widths of 5, 9, 12 and 20 mm:
+
+- No surface that an extra close-up is credited with has its middle outside the picture, and every extra close-up shows at least 1.02 mm2 near a border inside its picture.
+- The close-ups of `plan` can be credited with surface just outside the picture, because the tiles of a steep direction are turned against it. This was so before this spec and is not changed here. At 12 mm it was 21.00 mm2 of 1180 on `head` and 0 on the other four; the most seen was 29.00 mm2 of 1140 (`medallion`, 20 mm).
+
+**Known:** after a new tour has begun, and until the next `inspect`, `left` still counts the close-ups of the old plan, so a detailed job whose first round never called `inspect` can see no progress in its second round and stop.
+
+**Not tested:**
+
+- The real run of section 8 with the real Claude Code (*Finish in detail*): the command is not signed in on the machine of the build.
+- The real model of section 4: not available to the build. Its numbers in `docs/TESTED.md` are those of the spec, not measured again.
+- Time, memory and what falls inside the pictures on a large model with the built code.
+- The page in a browser (it did not change), Windows and Linux (CI), and the tests that need PrusaSlicer.
+

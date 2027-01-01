@@ -105,6 +105,8 @@ class Session(PartTools, Aftercare):
             self.part_tree = None  # found when first asked for
             self.part_labels: dict = {}
             self.tour = None
+            self.tour_fixed = 0  # the stops of the tour that do not depend on the paint
+            self.extra_at: tuple | None = None  # the width and paint the other stops were planned for
             self.streaked = None
             self.toured: set[int] = set()
             self.shown_at = None

@@ -734,7 +734,7 @@ def measuring(monkeypatch, app, *rows, also=None):
         asked.append((app.talk.busy, message["state"], message.get("step")))
         if also:
             also()
-        return {"looked": looked, "left": 0 if looked >= 100 else 5, "bare": bare}
+        return {"looked": looked, "left": 0 if looked >= 95 else 100 - int(looked), "bare": bare}
 
     monkeypatch.setattr(app.session, "care", care, raising=False)
     return asked
@@ -853,7 +853,7 @@ def test_no_progress_ends_it(app, monkeypatch):
 
 
 def test_all_looked_at_is_not_told_again(app, monkeypatch):
-    """With left 0 there is nothing to go on with, also below 95 percent."""
+    """With left 0 there is nothing to go on with."""
     starts = painting(monkeypatch, app)
     monkeypatch.setattr(app.session, "care", lambda: {"looked": 90.0, "left": 0, "bare": 0.0}, raising=False)
     whole(app)
@@ -1111,12 +1111,13 @@ def test_the_check_and_the_names_run_once_after_all_rounds(app, monkeypatch):
     assert seen == [0, (0, {3})] and answer["repaired"] == 1
 
 
-def test_one_point_more_is_progress():
-    """The percentages have one decimal: 40.3 to 41.3 is 1.0 more, also for the computer."""
-    care = {"looked": 41.3, "left": 5, "bare": 0.0}
-    assert chats._still_open(care, 40.3, {"find_half_painted"}, set())
-    assert not chats._still_open(care, 40.4, {"find_half_painted"}, set())
-    assert not chats._still_open({**care, "looked": 95.0, "bare": 0.5}, None, {"find_half_painted"}, set())
+def test_go_on_while_close_ups_are_left():
+    care = {"looked": 97.0, "left": 20, "bare": 0.0}
+    called = {"find_half_painted"}
+    assert chats._still_open(care, 29, called, set()) == [looked_line(97)]
+    assert not chats._still_open(care, 20, called, set())
+    assert not chats._still_open({**care, "left": 0}, 29, called, set())
+    assert chats._still_open(care, None, called, set()) == [looked_line(97)]
 
 
 def test_a_round_that_cannot_be_followed_does_not_hang_the_chat(app, monkeypatch, tmp_path):
@@ -1199,7 +1200,9 @@ GOES_ON = "This goes on with the last job"
 
 def half_looked(app):
     """A tour of two close-ups on the cube, of which the first was taken: 50% looked at."""
-    first = np.repeat([0, 1], len(app.session.mesh.triangles) // 2)
+    seen = np.flatnonzero(app.session.mesh.normals[:, 2] > -0.99)  # the side on the bed cannot be seen
+    first = np.ones(len(app.session.mesh.triangles), int)
+    first[seen[: len(seen) // 2]] = 0
     app.session.tour, app.session.toured = (10.0, [{"covered": 0.5}, {"covered": 1.0}], first), {0}
 
 

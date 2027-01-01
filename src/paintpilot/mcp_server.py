@@ -71,7 +71,7 @@ Working order:
       that view, then fill_parts, with a finer detail when a part holds two objects. A
       number can cover more than you think: look at the result of every fill, and undo it when it reached another object.
       Never say the model is finished or
-      checked while looked_at_percent is below 95; tell the user the number.
+      checked while left is above 0. Tell the user looked_at_percent.
    Use lasso and brush only for features that are no part of their own, such as a painted pattern, and always with
    only_over, so that they do not spill onto finished neighbours. Do not paint something that is not in the shape,
    such as a pupil on the wall of an empty eye socket: it only looks right from one side.
@@ -544,10 +544,11 @@ def build(session: Session) -> MCPServer:
         start: Annotated[int | None, Field(ge=0, description="Go to this stop; leave out for the next ones")] = None,
         width_mm: Annotated[float | None, Field(gt=2, description="Width of one close-up. At most 20, or a fifth of a large model: a wider one is made that. Leave out to go on with the width of this tour")] = None,
     ) -> list:
-        """Nine close-ups of a tour that shows ALL surface that can be seen, straight on, from every side. Each has a view
-        id for the other tools (positions are those of the full 1000 pixel picture). Call it again until left is 0.
-        looked_at_percent tells how much of the surface you have seen. width_mm in the answer is the width that was used.
-        When all was shown and something was painted since, a new tour starts."""
+        """Nine close-ups of a tour that shows the surface that can be seen, straight on, from every side. At the end come
+        close-ups of colour borders in places that are hard to reach. Each has a view id for the other tools (positions are
+        those of the full 1000 pixel picture). Call it again until left is 0. looked_at_percent is the share of the surface
+        that can be seen at all; deep gaps keep it below 100. width_mm in the answer is the width that was used. When all
+        was shown and something was painted since, a new tour starts."""
         return answer(session.inspect(start, width_mm))
 
     @tool
