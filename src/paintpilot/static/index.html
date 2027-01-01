@@ -15,6 +15,7 @@
   h1 { font-size:15px; margin:0; } h2 { font-size:11px; margin:0 0 8px; color:var(--soft); text-transform:uppercase; letter-spacing:.06em; font-weight:600; }
   #file { color:var(--soft); overflow-wrap:anywhere; }
   .row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+  #unusedMixes button { margin-bottom:8px; }
   button { background:#2b3038; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:5px 9px; font:inherit; cursor:pointer; }
   button:hover { border-color:var(--soft); } button[aria-pressed=true] { border-color:var(--on); box-shadow:inset 0 0 0 1px var(--on); }
   button:focus-visible, input:focus-visible { outline:2px solid var(--on); outline-offset:1px; }
@@ -165,7 +166,7 @@
     <section><h2>Time and filament</h2><button id="slice">Check the print</button><div id="report"></div></section>
     <section><h2>Large areas in a mix</h2><div id="mixedFound"></div></section>
     <section><h2>Details too small to print</h2><button id="thin">Look for them</button><div id="thinFound"></div></section>
-    <section><h2>Real colours of the mixes</h2><p>The screen only predicts a mix. This makes a small print with one block per mix.</p><button id="colourTest">Make a colour test</button><div id="blocks"></div></section>
+    <section><h2>Real colours of the mixes</h2><p>The screen only predicts a mix. This makes a small print with one block per mix.</p><div id="unusedMixes"></div><button id="colourTest">Make a colour test</button><div id="blocks"></div></section>
   </div>
 </aside>
 <dialog id="needBox" aria-labelledby="needTitle">

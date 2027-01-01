@@ -376,6 +376,23 @@ class Session(PartTools, Aftercare):
                                  "or name a filament of this colour and the least used toolhead for it.")
             return out
 
+    def unused_mixes(self) -> list[int]:
+        """The numbers of the mixes that no whole triangle and no piece of a split triangle has."""
+        with self.lock:
+            used = set(np.unique(self.paint.states).tolist()) | set(np.unique(self.paint.leaves().state).tolist())
+            return sorted(m["id"] for m in self.palette.mixes if m["id"] not in used)
+
+    def remove_unused_mixes(self) -> dict:
+        with self.lock:
+            self._need_project()
+            unused = self.unused_mixes()
+            if not unused:
+                return {"removed": [], "left": len(self.palette.mixes), "note": "Every mix in the list is used."}
+            before = self._palette_now()
+            self.palette.remove_mixes(unused)
+            self._palette_operation(f"remove {len(unused)} unused mixes", -1, [], before)
+            return self._told({"operation": self.done[-1].number, "removed": unused, "left": len(self.palette.mixes)})
+
     def set_toolhead_color(self, toolhead: int, color: str) -> dict:
         with self.lock:
             self._need_project()

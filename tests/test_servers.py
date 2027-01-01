@@ -306,3 +306,29 @@ def test_the_ai_is_told_where_to_make_the_print_file(tmp_path):
     session.height_band(13, 30, added["id"])
     assert call("save_project")["print_with"] == sentence
     assert sentence in mcp_server.INSTRUCTIONS
+
+
+def test_the_page_removes_unused_mixes(client):
+    session = client.session
+    first, second = (session.define_mix([(1, 1), (t, 1)])["id"] for t in (2, 3))
+    session.fill_all(second)
+    out = client.post("/api/op", json={"op": "remove_unused_mixes"}).json()
+    assert out["removed"] == [first] and out["left"] == 1
+    assert [e["id"] for e in client.get("/api/state").json()["palette"] if "components" in e] == [second]
+
+
+def test_the_ai_can_remove_unused_mixes(tmp_path):
+    session = Session()
+    server = mcp_server.build(session)
+
+    def call():
+        return anyio.run(server.call_tool, "remove_unused_mixes", {})
+
+    assert "remove_unused_mixes" in {t.name for t in anyio.run(server.list_tools)}
+    assert "remove_unused_mixes takes them out of the list, only when the user asks" in mcp_server.INSTRUCTIONS
+    assert chats.STEPS["remove_unused_mixes"] == "Tidying the colours"
+    with pytest.raises(Exception, match="open_project"):
+        call()
+    session.open(write_project3(tmp_path / "a.3mf", [cube(cells=2)]))
+    session.define_mix([(1, 1), (2, 1)])
+    assert json.loads(call().content[0].text)["removed"] == [6]

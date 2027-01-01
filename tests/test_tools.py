@@ -3,7 +3,12 @@ import sys
 import tomllib
 from pathlib import Path
 
+import numpy as np
 import pytest
+from conftest import cube
+
+from paintpilot import project3
+from paintpilot.session import Session
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "tools"))
 import check_specs
@@ -82,3 +87,74 @@ def test_the_text_on_pypi():
     assert readme == "docs/PYPI.md"
     links = re.findall(r"\]\(([^)]*)\)", (ROOT / readme).read_text(encoding="utf-8"))
     assert links and all(link.startswith("https://") for link in links)
+
+
+def three_mixes(s):
+    return [s.define_mix([(1, 1), (t, 1)])["id"] for t in (2, 3, 4)]
+
+
+def kept(s):
+    return [(m["id"], m["components"]) for m in s.palette.mixes]
+
+
+def test_unused_mixes_are_removed(open_mesh):
+    s = open_mesh(cube(cells=3))
+    first, second, third = three_mixes(s)
+    s.height_band(6, 12, third)
+    states = s.paint.states.copy()
+    out = s.remove_unused_mixes()
+    assert out["removed"] == [first, second] and out["left"] == 1
+    assert [m["id"] for m in s.palette.mixes] == [third]
+    np.testing.assert_array_equal(s.paint.states, states)
+
+
+def test_undo_brings_the_mixes_back(open_mesh):
+    s = open_mesh(cube(cells=3))
+    third = three_mixes(s)[2]
+    s.height_band(6, 12, third)
+    before = kept(s)
+    s.remove_unused_mixes()
+    s.undo()
+    assert sorted(kept(s)) == before
+    s.redo()
+    assert [m["id"] for m in s.palette.mixes] == [third]
+
+
+def test_nothing_to_remove_adds_no_step(open_mesh):
+    s = open_mesh(cube(cells=3))
+
+    def nothing():
+        before = s.operations, len(s.done), s.version, kept(s)
+        out = s.remove_unused_mixes()
+        assert out["removed"] == [] and out["note"] == "Every mix in the list is used."
+        assert (s.operations, len(s.done), s.version, kept(s)) == before
+        return out["left"]
+
+    assert nothing() == 0
+    for low, mix in zip((0, 6, 12), three_mixes(s)):
+        s.height_band(low, low + 6, mix)
+    assert nothing() == 3
+
+
+def test_a_mix_on_a_split_triangle_stays(open_mesh):
+    s = open_mesh(cube(cells=3))
+    mix = s.define_mix([(1, 1), (2, 1)])["id"]
+    s.brush(s.look("front"), [(500, 500)], mix, 1.0)
+    assert not (s.paint.states == mix).any() and (s.paint.leaves().state == mix).any()  # only pieces
+    assert mix not in s.unused_mixes()
+    assert s.remove_unused_mixes()["removed"] == []
+
+
+def test_the_project_keeps_the_mixes_that_are_left(open_mesh, tmp_path):
+    s = open_mesh(cube(cells=3))
+    third = three_mixes(s)[2]
+    s.height_band(6, 12, third)
+    s.save()
+    s.remove_unused_mixes()
+    path = s.save(str(tmp_path / "left.3mf"))["saved"]
+    assert [m["id"] for m in project3.read(path).mixes] == [third]
+    again = Session()
+    again.open(path)
+    assert [m["id"] for m in again.palette.mixes] == [third]
+    np.testing.assert_array_equal(again.paint.states, s.paint.states)
+    assert again.paint.trees.keys() == s.paint.trees.keys()

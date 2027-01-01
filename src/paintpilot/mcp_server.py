@@ -98,6 +98,7 @@ Colours:
   replace); the whole thing follows, and nothing is painted again. Otherwise make a new mix and recolour only that thing.
 - set_toolhead_color says which filament is LOADED. It changes everything painted with that toolhead. Only use it when the user says which
   filament he loads or agrees to swap one.
+- Mixes that nothing is painted with do not change the print. remove_unused_mixes takes them out of the list, only when the user asks.
 - More solid colours than toolheads: a toolhead can print one colour below a height and another above it. The printer stops there and the user changes the
   filament. When a large thing needs a colour that no toolhead has, call color_change_options with the heights of that thing. When a toolhead fits, PROPOSE it in one
   sentence: which toolhead, which two colours, at about what height. Call add_color_change only after he says yes. Never put it in by yourself.
@@ -272,6 +273,11 @@ def build(session: Session) -> MCPServer:
     def set_toolhead_color(toolhead: int, color: str) -> str:
         """Tell the project which filament colour (#RRGGBB) is loaded in a toolhead."""
         return json.dumps(session.set_toolhead_color(toolhead, color))
+
+    @tool
+    def remove_unused_mixes() -> str:
+        """Take the colour mixes that nothing is painted with out of the list. One undo step. Only when the user asks to tidy the colours: a mix that you made and did not paint with yet goes too."""
+        return json.dumps(session.remove_unused_mixes())
 
     @tool
     def color_change_options(z_from: float, z_to: float) -> str:

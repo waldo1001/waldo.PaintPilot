@@ -4,6 +4,7 @@ Skipped when the slicer is absent. Deselect with ``-m "not slicer"``.
 """
 
 import re
+import shutil
 import zipfile
 
 import anyio
@@ -46,6 +47,21 @@ def test_the_slicer_keeps_paint_and_mix_when_it_saves(painted):
     slicer.run([session.project.path, "--export-3mf"], again, 600)
     ours, theirs = project3.read(session.project.path), project3.read(again)
     assert theirs.parts[0].paint == ours.parts[0].paint and len(ours.parts[0].paint) > 20
+    assert [m["id"] for m in theirs.mixes] == [mix]
+
+
+def test_the_slicer_keeps_a_project_without_the_unused_mixes(painted, tmp_path):
+    _, ours, mix = painted
+    session = Session()
+    session.open(shutil.copy(ours.project.path, tmp_path / "cube.3mf"))
+    spare = [session.define_mix([(1, 0.5), (t, 0.5)])["id"] for t in (2, 3)]
+    session.save()
+    assert session.remove_unused_mixes()["removed"] == spare
+    session.save()
+    again = str(tmp_path / "again.3mf")
+    slicer.run([session.project.path, "--export-3mf"], again, 600)
+    saved, theirs = project3.read(session.project.path), project3.read(again)
+    assert theirs.parts[0].paint == saved.parts[0].paint and len(saved.parts[0].paint) > 20
     assert [m["id"] for m in theirs.mixes] == [mix]
 
 

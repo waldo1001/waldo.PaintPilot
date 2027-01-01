@@ -40,3 +40,11 @@ def test_mix_is_saved_and_paintable(open_mesh):
     with zipfile.ZipFile(path) as z:
         config = json.loads(z.read(project3.PROJECT))["config_containers"][0]["configuration"]
     assert config["print_settings"] == {"layer_height": 0.2}
+
+
+def test_remove_mixes():
+    p = Palette(COLORS, [], [])
+    for pair in ([1, 2], [1, 3], [1, 4]):
+        p.define_mix([(t, 1) for t in pair])
+    p.remove_mixes([7, 99])
+    assert [m["id"] for m in p.mixes] == [6, 8]

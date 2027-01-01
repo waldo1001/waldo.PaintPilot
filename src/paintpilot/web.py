@@ -389,6 +389,8 @@ def build(session: Session, chat=None, keeper=None, asked: str | None = None) ->
                 return session.match_color(body["color"], 6)
             if name == "set_toolhead_color":
                 return session.set_toolhead_color(int(body["toolhead"]), body["color"])
+            if name == "remove_unused_mixes":
+                return session.remove_unused_mixes()
             if name == "mark":
                 return views_of_spots.mark(session, camera_from(body["camera"]), *(float(v) for v in body["points"][0]))
             if name == "define_mix":

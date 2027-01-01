@@ -1,7 +1,7 @@
 ---
 issue: 90
 title: Colour mixes that nothing is painted with can be removed
-status: approved
+status: built
 approved: 2027-01-01, by waldo in the chat with Claude, who asked "Do you approve specs 0085, 0086, 0087 and 0090 as written?": "yes, approve all four and open the pull request"
 depends: []
 ---
@@ -145,3 +145,24 @@ Proposed by Claude, approved with the spec:
 None.
 
 ## 11. Built
+
+Built on branch `spec/0090-remove-unused-mixes`, 2027-01-01.
+
+**What was built**, as in section 5: `Palette.remove_mixes`, `Session.unused_mixes` and `Session.remove_unused_mixes`, the tool with its line in `INSTRUCTIONS`, the step `Tidying the colours`, the op of the page, and `showUnused` with `<div id="unusedMixes">` in the *Print* tab. `CHANGELOG.md`, one sentence in `README.md` and a row in `docs/TESTED.md` are changed.
+
+- `index.html` also has one style rule: without it the new button and *Make a colour test* touched each other.
+- The tests of the session are in `tests/test_tools.py`, as section 7 names it. That file had only tests of `tools/` before.
+- `test_the_ai_can_remove_unused_mixes` also covers criterion 8 and the text of the step. It asks the server in the same process, not over stdio.
+- The slicer test works on a copy of the project of the fixture, which other tests use too.
+
+**Measured.** The named mutation (`unused_mixes` looks at whole triangles only) made `test_a_mix_on_a_split_triangle_stays` fail, and four other tests in the same file: a band of height splits triangles too.
+
+**Smoke**, section 8, in Playwright's headless Chromium, 1280 and 800 pixels wide, Claude Code as a stand-in: the sentence and the button showed, a press took them away, Undo brought them back and Redo took them away. The row of colours went from 8 circles to 6: five toolheads stay, and the mixes went from 3 to 1. "One circle" in section 8 is the one mix. In the first of four runs the console had one `THREE.WebGLProgram: Shader Error` of the line material. It did not come back in the three runs after it, nor in two loads each of this branch and of `main`.
+
+**Known:**
+
+- Taking mixes out frees their numbers, and a new mix takes the lowest free one. When a mix is made after the removal and then the removal is undone, the old mix has that number again, and the new one is gone until Redo. This differs from "mixes that were made since stay" of section 4. Paint with the new mix is an undo step of its own and is undone first.
+- When the colour chosen to paint with by hand was one of the removed mixes, the next stroke says that the colour is not in the palette.
+- In the history, a step that painted with a removed mix has a grey dot.
+
+**Not tested:** the request in the chat with the real Claude Code, which is not signed in on the machine of the build. The page in Chrome itself, Safari or Firefox. The real project of section 1. A print. Windows and Linux are left to CI. Times were not measured; another build ran on the same computer.

@@ -319,6 +319,16 @@ function showPalette() {
   }));
 }
 
+function showUnused() {
+  const used = new Set(stats.map((s) => s.color));
+  const mixes = palette.filter((p) => p.components);
+  const unused = mixes.filter((p) => !used.has(p.id)).length;
+  $('unusedMixes').replaceChildren(...(unused ? [
+    element('p', {}, unused === 1 ? `1 of ${mixes.length} mixes is not used on the model. It does not change the print.` : `${unused} of ${mixes.length} mixes are not used on the model. They do not change the print.`),
+    element('button', { onclick: async (e) => { e.target.disabled = true; await operate('remove_unused_mixes'); e.target.disabled = false; } }, 'Remove unused mixes'),
+  ] : []));
+}
+
 $('match').onclick = async () => {
   const found = await operate('match_color', { color: $('wanted').value });
   if (!found?.options) return;
@@ -369,7 +379,7 @@ async function refresh() {
   names = state.names; showQuick();
   changes = state.changes;
   changeNotes = state.change_notes;
-  stats = state.stats; showPalette(); showLog(state.log); $('save').classList.toggle('unsaved', state.unsaved); $('save').title = state.unsaved ? 'There is paint that is not saved' : 'Everything is saved';
+  stats = state.stats; showPalette(); showUnused(); showLog(state.log); $('save').classList.toggle('unsaved', state.unsaved); $('save').title = state.unsaved ? 'There is paint that is not saved' : 'Everything is saved';
   if (follow && state.camera) {
     const c = state.camera;
     look(c.azimuth, c.elevation, c.target, c.scale * Math.min(stage.clientWidth / c.width, stage.clientHeight / c.height));
