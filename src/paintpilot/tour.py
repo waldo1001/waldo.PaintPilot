@@ -11,6 +11,7 @@ from .kernels import _raster_one
 SLANT = 0.4  # surface seen at a flatter angle than this (cosine) does not count as looked at
 DENSE = 192  # more directions, for borders that the first 50 do not reach
 FAR_SLANT = 0.05  # a flatter angle than this is not in sight at all
+SEE_SLANT = 0.2  # a flatter angle than this shows too little of a place for a view of it
 GROUP = 48  # directions that are looked at in one go, so that the table of all of them stays small
 NEAR_BORDER = 1.0  # mm; surface this near to a colour border gets extra close-ups
 SMALLEST_EXTRA = 1.0  # mm2; an extra close-up that adds less is not made
@@ -162,6 +163,17 @@ def seen_from(table: np.ndarray, mesh, direction: int, slant: float) -> np.ndarr
     """Per triangle: does this direction see it at an angle above ``slant``?"""
     bits = np.unpackbits(table[direction], count=len(mesh.triangles)).astype(np.bool_)
     return bits & (mesh.normals @ all_directions()[direction] > slant)
+
+
+def best_direction(table: np.ndarray, mesh, triangles: np.ndarray, weights: np.ndarray) -> tuple[int, float]:
+    """The direction of ``all_directions`` that sees the largest weighed share of ``triangles``, and that share.
+    ``(-1, 0.0)`` when none sees any of them. The lowest number wins a tie."""
+    toward, normals = all_directions(), mesh.normals[triangles]
+    # The bits of these triangles only, as ``seen_from`` reads them: unpacking all of a large model 242 times is slow.
+    byte, bit = triangles >> 3, (128 >> (triangles & 7)).astype(np.uint8)
+    seen = np.array([weights[((table[d, byte] & bit) != 0) & (normals @ toward[d] > SEE_SLANT)].sum() for d in range(len(toward))])
+    best = int(seen.argmax())
+    return (best, float(seen[best] / weights.sum())) if seen[best] > 0 else (-1, 0.0)
 
 
 def can_be_seen(table: np.ndarray, count: int) -> np.ndarray:

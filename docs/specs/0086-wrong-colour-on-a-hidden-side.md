@@ -1,7 +1,7 @@
 ---
 issue: 86
 title: The AI gets to see a part with another colour on a side that is hard to see
-status: approved
+status: built
 approved: 2027-01-01, by waldo in the chat with Claude, who asked "Do you approve specs 0085, 0086, 0087 and 0090 as written?": "yes, approve all four and open the pull request"
 depends: [85]
 ---
@@ -143,3 +143,27 @@ Not tried: the new rule together with the new view in one run, and whether the A
 None.
 
 ## 11. Built
+
+2027-01-01, branch `spec/0086-wrong-colour-on-a-hidden-side`. Built as section 5 says.
+
+**Red.** Five of the new tests failed before the code was written: the hidden back was not listed (`assert [] == [2]`), `by_area_percent` was missing, and `roots` and `best_direction` did not exist.
+`test_a_small_hidden_spot_is_not_listed` and `test_bands_stay_out` passed already: they guard what must not change.
+
+**Mutation.** With `share` in place of `plain` in `hidden`, `test_a_hidden_back_in_another_colour_is_listed` failed, and no other test in `test_parts.py`.
+
+**Smoke (section 8).** On `tucked()` the sheet of `find_half_painted` looks under the strap from the side (elevation -16), and the underside is inside the magenta outline, dark because it is in the shade.
+It shows from other low views on the side of the strap too. From above, from below, from an end and from the far long side nothing of the other colour shows.
+
+**Choices and deviations.**
+
+- `tucked()`: the strap runs 1 mm from a long edge of the box, not over its middle. Over the middle the box is in the way of every direction below -12 degrees, and only 5% of the underside is seen at slant 0.2; 1 mm from the edge it is 54%.
+- `best_direction` reads the bits of the given triangles itself instead of calling `seen_from` 242 times, which would unpack the whole model each time. The test compares its answer with `seen_from` in all directions.
+- The new view is aimed at the centre nearest the weighed middle among those the direction sees, not among all centres.
+
+**Not tested.**
+
+- The real model of section 4: its numbers (8 and 12 extra parts, how often the new view shows a place) were not repeated.
+- The time on a large model. The first view that misses its place now makes the table of the 242 directions, also in `find_half_painted`, `find_odd_parts`, `find_patches` and the check after a message, when no tour made it before.
+- Whether the AI repairs the right side with such a picture.
+- `odd_parts`, `patches` and the doubtful places with the new view on their own: the tests call `_aim` and `find_half_painted`; the other three only run in the existing tests.
+- Windows and Linux: left to CI. PrusaSlicer: the tests marked `slicer` were not run.

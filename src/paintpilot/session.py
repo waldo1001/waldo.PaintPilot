@@ -12,7 +12,7 @@ from dataclasses import dataclass
 import numpy as np
 from PIL import Image
 
-from . import kernels, library, mixing, printers, project2, project3, smooth
+from . import kernels, library, mixing, printers, project2, project3, smooth, tour
 from . import mesh as meshes
 from . import streaks as streaking
 from . import view as views
@@ -1153,7 +1153,7 @@ class Session(PartTools, Aftercare):
             for k in found[:limit]:
                 mine = np.flatnonzero(label == k)
                 facing = (self.mesh.normals[root[mine]] * areas[mine, None]).sum(0)
-                view, x, y, seen = self._aim(centers[mine], areas[mine], facing)
+                view, x, y, seen = self._aim(centers[mine], areas[mine], facing, root[mine])
                 around, times = np.unique(pairs[pairs[:, 0] == k, 1], return_counts=True)
                 rows.append({
                     "patch": len(rows) + 1, "color": int(state[k]), "area_mm2": round(float(size[k]), 2),
@@ -1167,24 +1167,43 @@ class Session(PartTools, Aftercare):
                 out["image"] = _sheet(pictures)
             return out
 
-    def _aim(self, centers, areas, facing) -> tuple[str, float, float, bool]:
-        """A view straight at a patch: view id, pixel, and whether nothing is in front of it."""
-        # aim at the piece nearest the middle, the middle itself may lie in the air
-        middle = (centers * areas[:, None]).sum(0) / areas.sum()
-        at = centers[np.argmin(((centers - middle) ** 2).sum(1))]
+    def _aim(self, centers, areas, facing, roots=None) -> tuple[str, float, float, bool]:
+        """A view at a patch: view id, pixel, and whether nothing is in front of it. The view looks straight at it;
+        when that does not show it and ``roots``, the triangle of every centre, are given, it looks from the
+        direction that sees most of it."""
+        def middle_one(which):
+            # aim at the piece nearest the middle, the middle itself may lie in the air
+            middle = (centers[which] * areas[which, None]).sum(0) / areas[which].sum()
+            return centers[which][np.argmin(((centers[which] - middle) ** 2).sum(1))]
+
+        at = middle_one(slice(None))
         length = np.linalg.norm(facing)
         facing = facing / length if length > 0 else np.array([0.0, -1.0, 0.0])
         span = float(np.ptp(centers, axis=0).max())
         low, high = self.mesh.bounds
         zoom = float(np.clip((high - low).max() / max(span * 4, 8.0), 1, 60))
-        view = self.look(
-            azimuth=float(np.degrees(np.arctan2(facing[0], -facing[1]))),
-            elevation=float(np.degrees(np.arcsin(np.clip(facing[2], -1, 1)))), zoom=zoom, center_mm=at,
-        )
-        x, y = (float(v) for v in self.cameras[view].project(at[None])[0, :2])
-        hit = self.pick(view, x, y)
-        seen = hit["hit"] and bool(np.linalg.norm(np.array(hit["point_mm"]) - at) < 0.5)
-        return view, x, y, seen
+
+        def look_along(toward, at):
+            view = self.look(
+                azimuth=float(np.degrees(np.arctan2(toward[0], -toward[1]))),
+                elevation=float(np.degrees(np.arcsin(np.clip(toward[2], -1, 1)))), zoom=zoom, center_mm=at,
+            )
+            x, y = (float(v) for v in self.cameras[view].project(at[None])[0, :2])
+            hit = self.pick(view, x, y)
+            seen = hit["hit"] and bool(np.linalg.norm(np.array(hit["point_mm"]) - at) < 0.5)
+            return view, x, y, seen
+
+        view, x, y, seen = look_along(facing, at)
+        if seen or roots is None:
+            return view, x, y, seen
+        table = self._sights()
+        direction, share = tour.best_direction(table, self.mesh, roots, areas)
+        if share == 0:
+            return view, x, y, seen
+        for held in (self.cameras, self.styles, self.frames):
+            held.pop(view, None)
+        shown = tour.seen_from(table, self.mesh, direction, tour.SEE_SLANT)[roots]
+        return look_along(tour.all_directions()[direction], middle_one(shown))
 
     # ------------------------------------------------------------ commit, preview, history
 

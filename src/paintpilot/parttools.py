@@ -398,7 +398,8 @@ class PartTools:
         return mask
 
     def half_painted(self, detail="medium", max_area=80.0, min_wrong=0.2, limit=9, skip=0) -> dict:
-        """Parts with more than one colour, worst first, each with a view at the colour that is in the minority."""
+        """Parts with more than one colour, worst first, each with a view at the colour that is in the minority.
+        Also parts with another colour on a side that is hard to see, by area alone (``hidden_side``)."""
         from .session import FRAMES_KEPT, _sheet
 
         with self.lock:
@@ -410,11 +411,19 @@ class PartTools:
             wrong = size * (1 - share)
             found = np.flatnonzero((size <= max_area) & (wrong >= min_wrong) & (share < 0.97) & ~banded)
             found = found[found > 0]
-            found = found[np.argsort(-wrong[found], kind="stable")]
             leaves = self.paint.leaves()
             root = np.concatenate([np.arange(len(labels)), leaves.root])
             state = np.concatenate([self.paint.states, leaves.state])
             area = np.concatenate([self.mesh.areas, leaves.area])
+            # The share of the main colour when every side counts the same: a hidden back shows here and not above.
+            same = state == main[labels[root]]
+            plain = np.bincount(labels[root[same]], weights=area[same], minlength=len(size)) / np.maximum(size, 1e-12)
+            hidden = np.flatnonzero(
+                (size <= max(400.0, max_area)) & (size * (1 - plain) >= 2.0) & (plain < 0.90) & ~banded)
+            hidden = np.setdiff1d(hidden[hidden > 0], found)
+            wrong[hidden] = (size * (1 - plain))[hidden]
+            found = np.concatenate([found, hidden])
+            found = found[np.argsort(-wrong[found], kind="stable")]
             center = np.concatenate([self.mesh.centers, leaves.corners.reshape(-1, 3, 3).mean(1)])
             odd = np.flatnonzero((state >= 0) & (state != main[labels[root]]))
             rows, pictures = [], []
@@ -422,12 +431,15 @@ class PartTools:
                 mine = odd[labels[root[odd]] == part]
                 held = np.bincount(state[mine], weights=area[mine])
                 facing = (self.mesh.normals[root[mine]] * area[mine, None]).sum(0)
-                view, x, y, seen = self._aim(center[mine], area[mine], facing)
+                view, x, y, seen = self._aim(center[mine], area[mine], facing, root[mine])
                 rows.append({
                     "part": part, "area_mm2": round(float(size[part]), 1), "main_color": int(main[part]),
                     "main_color_percent": round(float(share[part]) * 100), "other_color": int(held.argmax()),
                     "view": view, "x": round(x), "y": round(y), "visible": seen,
+                    "by_area_percent": round(float(plain[part]) * 100),
                 })
+                if part in hidden:
+                    rows[-1]["hidden_side"] = True
                 picture = self.picture(view, grid=False)
                 edge = self._seen(view, labels) == part
                 pixels = np.array(picture)
@@ -469,7 +481,7 @@ class PartTools:
             for _, part, other, why in rows[skip : skip + min(limit, FRAMES_KEPT)]:
                 mine = np.flatnonzero(labels == part)
                 facing = (self.mesh.normals[mine] * self.mesh.areas[mine, None]).sum(0)
-                view, x, y, seen = self._aim(self.mesh.centers[mine], self.mesh.areas[mine], facing)
+                view, x, y, seen = self._aim(self.mesh.centers[mine], self.mesh.areas[mine], facing, mine)
                 around = self._seen(view, labels)
                 pixels = np.array(self.picture(view, grid=False))
                 for p, color in ((part, (255, 0, 255)), (other, (0, 255, 255))):

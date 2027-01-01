@@ -62,7 +62,9 @@ Working order:
 6. Check, repair, check again. This is half of the work, take the calls it needs:
    a. finish_unpainted gives the last bits in grooves a colour.
    b. find_half_painted lists parts with a wrong side or back. Repair twelve at a time with one fill_parts call and go
-      on until only wanted ones are left; then once more with detail fine.
+      on until only wanted ones are left; then once more with detail fine. A row with hidden_side has the other colour on
+      a side that is hard to see: give the part one colour, unless that side belongs to another thing, such as the back of
+      an eyelet behind a belt.
    c. snap_to_parts, clean_up without a colour with max_area_mm2 5, then smooth_edges, once each.
    d. find_odd_parts: go through all with reason "runs on into", then the lookalikes.
    e. inspect, again and again until left is 0. Look at every close-up for: a rope, strap or edge that changes colour
@@ -531,7 +533,10 @@ def build(session: Session) -> MCPServer:
         """Check your work: parts that have more than one colour, worst first. Each picture looks straight at the odd
         colour, with the part outlined in magenta. Decide per part: give it one colour with fill_parts (same detail), or
         leave it when the second colour is meant to be there. The most common colour is not always the right one: compare
-        with the same kind of part next to it. Parts painted with band_parts are left out."""
+        with the same kind of part next to it. Parts painted with band_parts are left out. hidden_side: the other colour is on a
+        side that is hard to see, such as the back of a belt, or the part is a large one with two colours. by_area_percent
+        is the share of the main colour when every side counts the same. visible false means that even the best direction
+        shows little of it."""
         return answer(session.half_painted(detail, max_part_mm2, limit=limit, skip=skip))
 
     @tool
