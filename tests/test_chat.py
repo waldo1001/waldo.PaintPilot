@@ -126,6 +126,13 @@ def test_a_chat_that_does_not_get_ready_says_what_it_was_doing(app):
     wait(app)
 
 
+def test_idle_numba_threads_sleep_in_the_tests():
+    """CI runs one worker per core, and each worker has numba threads for every core. On Linux those threads are
+    OpenMP's, and they spin while they wait unless told to sleep: a test of a second then took over a minute, and
+    the chat "did not get ready". The value has to be there before OpenMP is loaded, so conftest.py sets it."""
+    assert os.environ.get("OMP_WAIT_POLICY") == "PASSIVE"
+
+
 def test_a_marked_spot_reaches_the_agent_with_pictures_and_parts(app):
     spot = app.post("/api/op", json={"op": "mark", "camera": CAMERA, "points": [[320, 240]]}).json()
     assert spot["point"][1] == pytest.approx(170, abs=0.1) and spot["normal"] == [0, -1, 0]
