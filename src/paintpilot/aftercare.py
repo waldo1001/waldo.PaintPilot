@@ -113,7 +113,7 @@ class Aftercare:
         out = []
         for place in places[: 4 * SHOWN]:
             facing = (self.mesh.normals[place.roots] * place.areas[:, None]).sum(0)
-            view, x, y, seen = self._aim(place.centers, place.areas, facing)
+            view, x, y, seen = self._aim(place.centers, place.areas, facing, place.roots)
             camera = self.cameras.pop(view)
             hit = self._hit_in(view, camera, x, y) if seen else None
             self.styles.pop(view, None)
