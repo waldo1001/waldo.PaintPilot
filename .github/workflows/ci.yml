@@ -15,6 +15,31 @@ permissions:
   contents: read
 
 jobs:
+  # A pull request that only writes specs or decisions cannot break a test: the tests do not read those files, and the job
+  # "rules" still checks them. Then the tests are left out. Everything else, and every push to main, runs them.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.look.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 2 }
+      - id: look
+        env:
+          EVENT: ${{ github.event_name }}
+        shell: bash
+        run: |
+          code=true
+          if [ "$EVENT" = pull_request ]; then
+            # The checkout is the merge of the pull request into its base, so its first parent is the base.
+            # --no-renames: a file that moves into docs/specs also counts as deleted where it was.
+            git diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed"
+            cat "$RUNNER_TEMP/changed"
+            if [ -s "$RUNNER_TEMP/changed" ] && ! grep -qvE '^docs/(specs/[^/]+\.md|DECISIONS\.md)$' "$RUNNER_TEMP/changed"; then code=false; fi
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
   rules:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -35,6 +60,8 @@ jobs:
         run: uv run python tools/check_specs.py --title "$TITLE"
 
   test:
+    needs: changes
+    if: needs.changes.outputs.code != 'false'
     strategy:
       fail-fast: false
       matrix:
@@ -51,6 +78,8 @@ jobs:
 
   # A user without Python gets the newest one from uv, so the package is also installed and started on that.
   newest-python:
+    needs: changes
+    if: needs.changes.outputs.code != 'false'
     strategy:
       fail-fast: false
       matrix:
@@ -67,12 +96,16 @@ jobs:
   # The one check that the rules of the main branch ask for.
   ci:
     if: always()
-    needs: [rules, test, newest-python]
+    needs: [changes, rules, test, newest-python]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          ALWAYS: ${{ needs.changes.result }} ${{ needs.rules.result }}
+          TESTS: ${{ needs.test.result }} ${{ needs.newest-python.result }}
+          CODE: ${{ needs.changes.outputs.code }}
         run: |
-          echo "$RESULTS"
-          for r in $RESULTS; do [ "$r" = success ] || exit 1; done
+          echo "changes and rules: $ALWAYS; tests: $TESTS; code: $CODE"
+          for r in $ALWAYS; do [ "$r" = success ] || exit 1; done
+          # The tests may be left out only when the job "changes" said that there is nothing for them.
+          for r in $TESTS; do [ "$r" = success ] || { [ "$r" = skipped ] && [ "$CODE" = false ]; } || exit 1; done
