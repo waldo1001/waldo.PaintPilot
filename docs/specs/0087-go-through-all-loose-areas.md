@@ -1,7 +1,7 @@
 ---
 issue: 87
 title: The AI can go through all loose areas of a colour, also the ones too large for the clean-up
-status: approved
+status: built
 approved: 2027-01-01, by waldo in the chat with Claude, who asked "Do you approve specs 0085, 0086, 0087 and 0090 as written?": "yes, approve all four and open the pull request"
 depends: [86]
 ---
@@ -116,3 +116,27 @@ Not tried: how many of the 42 pictures the AI judges right, and how much longer 
 None.
 
 ## 11. Built
+
+2027-01-01, branch `spec/0087-go-through-all-loose-areas`. Built as section 5 says.
+
+**Red.** Five of the six new tests failed before the code was written: `patches` had no `skip`, its answer had no `skipped`, step 6 did not name `find_patches`, and `min_area_mm2` 30 raised no error.
+`test_patches_from_a_smallest_size` passed already: `patches` had `min_area` before this spec, and the test guards it.
+
+**Mutation.** With `found[:limit]` in place of `found[skip : skip + limit]`, `test_patches_go_on_with_skip` and `test_a_skip_past_the_end_is_empty` failed, and no other test in `test_tools.py` and `test_servers.py`.
+
+**Smoke (section 8).** On the cube of the tests the first sheet has the numbers 1 to 12 and the second 13 to 15. Every number is at an island.
+`tools/smoke.py` is ok. `pytest -m "not slicer" -n auto` on macOS: 701 passed, 2 skipped.
+
+**Choices and deviations.**
+
+- The cube of the tests: on an even grid of 12 cells over 40 mm the smallest area that `fill_change` can paint is one triangle of 5.6 mm2, so no island can be below 5 mm2, and the squares are all as large.
+  The tests move the grid lines, so that the 15 squares have 15 sizes from 2.25 to 92 mm2, 3 of them below 5 mm2. It is still a cube of 40 mm with 12 cells a side.
+- `patches` takes a `skip` below 0 as 0, as it keeps `limit` in range. The tool refuses it.
+- The section 4 facts were checked again on `bbeed01`, with 0085, 0086 and 0093 in: they hold.
+
+**Not tested.**
+
+- The real model of section 4: its numbers (42 islands, the places of the four marked ones) were not repeated.
+- Whether the AI goes through all of them, which ones it repaints, and how much longer a check takes.
+- Windows and Linux: left to CI. PrusaSlicer: the tests marked `slicer` were not run.
+- Times were not measured on a quiet computer.

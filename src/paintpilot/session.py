@@ -1093,13 +1093,14 @@ class Session(PartTools, Aftercare):
             result["parts"] = int(win.sum())
             return result
 
-    def patches(self, color=None, max_area=20.0, min_area=0.05, limit=9) -> dict:
+    def patches(self, color=None, max_area=20.0, min_area=0.05, limit=9, skip=0) -> dict:
         """Small one-colour areas, largest first, each with a view that looks straight at it."""
         with self.lock:
             self._need_project()
             if color is not None:
                 self._color(color)
             limit = min(max(int(limit), 1), FRAMES_KEPT)
+            skip = max(int(skip), 0)
             leaves = self.paint.leaves()
             n = len(self.mesh.triangles)
             label, count, pairs = smooth.patches(
@@ -1121,19 +1122,19 @@ class Session(PartTools, Aftercare):
             found = np.flatnonzero(wanted)
             found = found[np.argsort(-size[found], kind="stable")]
             rows, pictures = [], []
-            for k in found[:limit]:
+            for k in found[skip : skip + limit]:
                 mine = np.flatnonzero(label == k)
                 facing = (self.mesh.normals[root[mine]] * areas[mine, None]).sum(0)
                 view, x, y, seen = self._aim(centers[mine], areas[mine], facing, root[mine])
                 around, times = np.unique(pairs[pairs[:, 0] == k, 1], return_counts=True)
                 rows.append({
-                    "patch": len(rows) + 1, "color": int(state[k]), "area_mm2": round(float(size[k]), 2),
+                    "patch": skip + len(rows) + 1, "color": int(state[k]), "area_mm2": round(float(size[k]), 2),
                     "mostly_next_to": int(around[np.argmax(times)]) if len(around) else None,
                     "view": view, "x": round(x), "y": round(y), "visible": seen,
                 })
-                small = views.draw_marks(self.picture(view, grid=False), [(x, y, str(len(rows)))])
+                small = views.draw_marks(self.picture(view, grid=False), [(x, y, str(rows[-1]["patch"]))])
                 pictures.append(small.resize((400, 400)))
-            out = {"found": len(found), "total_mm2": round(float(size[found].sum()), 2), "patches": rows}
+            out = {"found": len(found), "skipped": skip, "total_mm2": round(float(size[found].sum()), 2), "patches": rows}
             if pictures:
                 out["image"] = _sheet(pictures)
             return out

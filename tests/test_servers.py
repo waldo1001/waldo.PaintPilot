@@ -8,6 +8,7 @@ import anyio
 import numpy as np
 import pytest
 from conftest import cube, write_project3
+from mcp.server.mcpserver.exceptions import ToolError
 from PIL import Image
 from starlette.testclient import TestClient
 from test_cases import Held, a_chat, beside
@@ -289,6 +290,21 @@ def test_the_rules_keep_mixes_for_details():
     rules = mcp_server.INSTRUCTIONS
     assert "large_mixes in paint_stats" in rules and "150 mm2" in rules
     assert "mixes for shades between them" not in rules
+
+
+def test_the_check_goes_through_loose_areas():
+    step = mcp_server.INSTRUCTIONS.split("6. Check, repair, check again.")[1].split("7. save_project")[0]
+    assert "find_patches with min_area_mm2 5 and max_area_mm2 150" in step.split("f. inspect")[0]
+    assert "f. inspect" in step
+
+
+def test_find_patches_refuses_a_smallest_above_the_largest(tmp_path):
+    session = Session()
+    session.open(write_project3(tmp_path / "a.3mf", [cube(20, cells=2)]))
+    server = mcp_server.build(session)
+    with pytest.raises(ToolError) as told:
+        anyio.run(server.call_tool, "find_patches", {"min_area_mm2": 30})
+    assert "min_area_mm2 must be below max_area_mm2" in str(told.value)
 
 
 def test_the_ai_is_told_where_to_make_the_print_file(tmp_path):
