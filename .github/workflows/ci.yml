@@ -1,51 +1,111 @@
 name: CI
 
-# TEMPORARY, only on this branch and only started by hand: a measurement. It is taken out again before review.
+# On GitHub's own machines only (D15). No secrets are used here, so it is safe for pull requests from forks.
 on:
+  push:
+    branches: [main]
+  pull_request:
   workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
-  measure:
+  # A pull request that only writes specs or decisions cannot break a test: the tests do not read those files, and the job
+  # "rules" still checks them. Then the tests are left out. Everything else, and every push to main, runs them.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.look.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 2 }
+      - id: look
+        env:
+          EVENT: ${{ github.event_name }}
+        shell: bash
+        run: |
+          code=true
+          if [ "$EVENT" = pull_request ]; then
+            # The checkout is the merge of the pull request into its base, so its first parent is the base.
+            # --no-renames: a file that moves into docs/specs also counts as deleted where it was.
+            git diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed"
+            cat "$RUNNER_TEMP/changed"
+            if [ -s "$RUNNER_TEMP/changed" ] && ! grep -qvE '^docs/(specs/[^/]+\.md|DECISIONS\.md)$' "$RUNNER_TEMP/changed"; then code=false; fi
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
+  rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run python tools/check_text.py
+      - run: uv run python tools/check_specs.py
+      - name: The demo page can be built
+        run: uv run python tools/build_site.py "$RUNNER_TEMP/site"
+      - name: The title says what kind of change this is
+        if: github.event_name == 'pull_request'
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: uv run python tools/check_specs.py --title "$TITLE"
+
+  test:
+    needs: changes
+    if: needs.changes.outputs.code != 'false'
     strategy:
       fail-fast: false
       matrix:
-        variant:
-          - { name: as-now, wait: "", layer: "", threads: "" }
-          - { name: passive, wait: PASSIVE, layer: "", threads: "" }
-          - { name: workqueue, wait: "", layer: workqueue, threads: "" }
-          - { name: one-thread, wait: "", layer: "", threads: "1" }
-    name: measure (${{ matrix.variant.name }})
-    runs-on: ubuntu-latest
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv sync --locked
-      - name: Set the variant
+      - run: uv run pytest -q -m "not slicer" -n auto --durations=10
+      - run: uv run python tools/smoke.py
+
+  # A user without Python gets the newest one from uv, so the package is also installed and started on that.
+  newest-python:
+    needs: changes
+    if: needs.changes.outputs.code != 'false'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Build the package, install it on the newest stable Python and start it
+        run: uv run --no-project --python 3.12 python tools/smoke.py --newest
+
+  # The one check that the rules of the main branch ask for.
+  ci:
+    if: always()
+    needs: [changes, rules, test, newest-python]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          ALWAYS: ${{ needs.changes.result }} ${{ needs.rules.result }}
+          TESTS: ${{ needs.test.result }} ${{ needs.newest-python.result }}
+          CODE: ${{ needs.changes.outputs.code }}
         run: |
-          [ -z "${{ matrix.variant.wait }}" ] || echo "OMP_WAIT_POLICY=${{ matrix.variant.wait }}" >> "$GITHUB_ENV"
-          [ -z "${{ matrix.variant.layer }}" ] || echo "NUMBA_THREADING_LAYER=${{ matrix.variant.layer }}" >> "$GITHUB_ENV"
-          [ -z "${{ matrix.variant.threads }}" ] || echo "NUMBA_NUM_THREADS=${{ matrix.variant.threads }}" >> "$GITHUB_ENV"
-      - name: Machine
-        run: |
-          nproc
-          uv run python -c "
-          import numba
-          from numba import njit, prange
-          @njit(parallel=True)
-          def f(n):
-              s = 0
-              for i in prange(n): s += i
-              return s
-          f(10); print(numba.threading_layer(), numba.get_num_threads())"
-      - name: One test alone, cold cache and then warm
-        run: |
-          for x in cold warm; do
-            uv run pytest -q -p no:cacheprovider "tests/test_aftercare.py::test_a_bit_that_was_missed_gets_the_new_colour" "tests/test_chat.py::test_a_round_that_fails" --durations=0
-          done
-          find src -name "*.nbi" -delete
-      - run: uv run pytest -v -m "not slicer" -n auto --durations=0
+          echo "changes and rules: $ALWAYS; tests: $TESTS; code: $CODE"
+          for r in $ALWAYS; do [ "$r" = success ] || exit 1; done
+          # The tests may be left out only when the job "changes" said that there is nothing for them.
+          for r in $TESTS; do [ "$r" = success ] || { [ "$r" = skipped ] && [ "$CODE" = false ]; } || exit 1; done
