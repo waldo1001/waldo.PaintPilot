@@ -8,7 +8,7 @@ depends: []
 
 # 0088 Find a colour that runs over the edge of a thing
 
-> This is a draft that cannot be built. Two ways to find these places were measured and both failed. It records them, so that nobody tries them again, and it sets the bar for the next idea. Sections 5 to 8 are filled in when an idea passes.
+> This is a draft that cannot be built. Four ways to find these places were measured and failed. A fifth finds more than half of the marked places and proposes the right colour, but lists too much. This records them, so that nobody tries them again, and it sets the bar for the next idea. Sections 5 to 8 are filled in when an idea passes.
 
 ## 1. Why
 
@@ -74,6 +74,33 @@ So "a border that runs beside a groove without lying in it" is true for a third 
 
 An overrun hangs on to its colour along its whole length. It is the rim of the coat, not a sliver.
 
+**The paint steps replayed.** The history that `memory.py` keeps of a project holds every paint step with what it changed. Replaying the 134 steps of that chat backwards from the saved file gives the copy from before the chat for all 1,931,064 triangles. So it is known for every triangle which step painted it last and with which tool. The measures below use this, with one colour per triangle (the colour of most of its area).
+By this count the six messages repaired 425 mm2, of which 269 mm2 lay in an area of its old colour of more than 150 mm2: the overruns, in 94 pieces of at least 0.05 mm2. 18 of the marked spots lie on such an area; the count above, made before the replay, gave 16.
+The repairs were 97 strokes of the lasso (half of them below 0.12 mm2, 11 changed nothing), 10 calls of `fill_parts`, 4 of `fill_regions` and 4 checks by the app. The overruns got their last colour from `fill_regions` for 188 mm2, from `fill_parts` for 41, from the lasso for 37 and from a check by the app for 3.
+
+**Third idea that failed: what a repair broke.** Of the 439 mm2 that the repair steps painted, a later step painted 5.9 mm2 again, and 5.0 mm2 of that went back to the colour from before: 15 pieces of at least 0.05 mm2, the largest 2.1 mm2. Of what the lasso painted 7% was painted again, of `fill_parts` 1%, of `fill_regions` nothing.
+So a repair does make new flaws, as the chat says, but they are 1% of the work. A check that only looks at what a repair changed finds little.
+
+**Fourth idea that failed: a small region that joins a large one of another colour.** The watershed of `parts.py` starts from 107,102 regions on this model (`Parts.base`) and joins them in the order of the depth of the groove between them (`Parts.joins`). Taken as suspect: a region of at most S mm2 that joins, over a groove of at most L, a larger one whose main colour is another. There are 1,290 such joins with S up to 6 mm2.
+
+| Setting | Result |
+|---|---|
+| The best of 24 settings (L 0.08 to 0.4, S 0.5 to 5 mm2) | 7 of 18 marked overruns, in 265 pieces |
+| Share of the 269 mm2 that the best settings list | 7% to 10% |
+
+Where it listed something that was repaired, the repair went to the colour it proposed (34.9 mm2 against 2.2 mm2 in one setting). It finds too little.
+
+**An idea that gives a signal: a region along bends with a second colour.** `Session._labels(angle)` cuts the surface at bends of more than an angle; `show_regions` and `fill_regions` use it. Taken as suspect: a region in which one colour has at least 75% of the area and less than 99.5%. Everything in it that has another colour is listed, with the main colour as the proposal.
+
+| Angle, size of a region | Regions | Listed | Repaired to the proposed colour | Repaired to another | Not repaired | Pieces of the 94 | Marked overruns of 18 |
+|---|---|---|---|---|---|---|---|
+| 20 degrees, 5 to 2000 mm2 | 57 | 350 mm2 | 163.9 mm2 | 0.5 mm2 | 185.6 mm2 | 52 | 10 |
+| 30 degrees, 1 to 2000 mm2 | 45 | 257 mm2 | 153.9 mm2 | 1.0 mm2 | 102.4 mm2 | 47 | 8 |
+| 40 degrees, 1 to 20000 mm2 | | 3,559 mm2 | | | | | 12 |
+
+What it proposes is right: of what it listed and the user had repaired, 99.7% went to exactly the proposed colour. It does not reach the bar of section 6: 10 of 18, and it lists as much that was left alone as that was repaired.
+Of the 57 regions at 20 degrees, the second colour was repaired for at least 80% in 14 and for at most 20% in 41. The nine largest of those 41 were looked at in pictures: most are a flag, where a stripe of another colour crosses one smooth piece of cloth, and the others a strap against skin and the underside. So this way does not tell a painted pattern from an overrun (criterion 5). Nine regions were judged by eye, not all 41.
+
 **What a close-up shows.** A close-up of `inspect` on this model is 30 mm wide on 520 pixels: 17 pixels per mm. An overrun of 0.2 mm is 3 to 4 pixels wide there. The pictures the AI gets of a marked spot are up to four times closer (`describe` in `views_of_spots.py`), and with those it repaired them.
 
 ## 5. Contract
@@ -84,7 +111,7 @@ Nothing yet.
 
 The bar for a way of finding overruns, before it gets a contract:
 
-1. On a copy of a real painted model with places marked by its user, it lists at least three quarters of the marked overruns. On the bust of section 4: 12 of 16.
+1. On a copy of a real painted model with places marked by its user, it lists at least three quarters of the marked overruns. On the bust of section 4: 12 of 16, or 14 of 18 by the count of the replay.
 2. It lists at most 50 places on that model in total, or at most three for every marked one it finds.
 3. On the five models of `tests/scenes.py`, each object painted in one colour, it lists nothing.
 4. On the same five with one border moved by 0.5 mm over 5 mm of its length, it lists that place.
@@ -103,17 +130,19 @@ None yet.
 
 - This stays a draft with the findings and a bar, over sharper close-ups along borders and over leaving the issue alone: waldo in the chat with Claude, 2026-12-31, to "both ways I tried to detect this failed on your bust. What should the spec be?": "Draft with findings".
 
-Ideas that are left, none tried:
+Ideas, and where each stands:
 
-- **The deepest groove line near by.** Not "the most hollow tenth", but the borders between the first regions of the watershed (`Parts.base`, `borders()` in `parts.py`) with their depth. A border is suspect where such a line with a much greater depth runs beside it within 1 mm for at least 2 mm.
+- **The deepest groove line near by.** Not "the most hollow tenth", but the borders between the first regions of the watershed (`Parts.base`, `borders()` in `parts.py`) with their depth. A border is suspect where such a line with a much greater depth runs beside it within 1 mm for at least 2 mm. Not tried in this form; the fourth idea of section 4 used the same regions another way and failed.
 - **The same colour on both sides of an edge.** Along a sharp outward edge of the shape, a narrow strip in the colour of the other side.
-- **Compare with the paint from before.** What a repair changed is known. A new border that is farther from every edge of the shape than the old one was is a mistake of that repair. This finds only what a repair made, which the chat of section 4 shows does happen.
-- **Sharper close-ups and no detector.** Close-ups of 8 to 10 mm along every colour border, so that 0.2 mm is 10 pixels. It costs many pictures, and whether the AI then sees the overruns is open.
+- **Compare with the paint from before.** What a repair changed is known. A new border that is farther from every edge of the shape than the old one was is a mistake of that repair. This finds only what a repair made. Measured as the third idea of section 4: that is 5 mm2 of 439, so it is not worth a check of its own.
+- **Sharper close-ups and no detector.** Close-ups of 8 to 10 mm along every colour border, so that 0.2 mm is 10 pixels. It costs many pictures, and whether the AI then sees the overruns is open. Not tried.
+- **The shape of the second colour in a region along bends.** The next to measure. The regions of section 4 find the places; what is missing is telling a stripe of a pattern from a lip along one edge of the region. To try: how far the second colour reaches from the edge of the region, and whether its border with the main colour is straight over a long stretch.
+- **The regions along bends as the repair, not as the finder.** Whatever finds an overrun, the main colour of its region along bends is the colour to propose: it agreed with 164 of 164.4 mm2 of the repairs of the user.
 
-The 143 repaired pieces of section 4 can serve as the truth for the next try: they say where the paint was wrong, not only where the user clicked.
+The repaired pieces of section 4 are the truth for the next try: they say where the paint was wrong, not only where the user clicked. All of section 4 comes from one model, so a way that passes the bar there can still be fitted to it.
 
 ## 10. Left for the maintainer
 
-Keep the copy from before his repairs and the saved one after them, outside the repository: they are the only real measure there is.
+Keep the copy from before his repairs, the saved one after them and the history of the project, outside the repository: they are the only real measure there is. Issue 93 asks for a way to save such a case and to score a check against it.
 
 ## 11. Built
