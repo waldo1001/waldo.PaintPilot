@@ -145,3 +145,14 @@ def test_the_angles_of_the_answer_have_one_decimal(head):
         stop = stops[row["stop"]]
         assert (row["azimuth"], row["elevation"]) == (round(stop["azimuth"], 1), round(stop["elevation"], 1))
     assert any((stops[r["stop"]]["azimuth"], stops[r["stop"]]["elevation"]) != (r["azimuth"], r["elevation"]) for r in rows)  # the stop keeps its own
+
+
+def test_the_best_direction_sees_the_most(bare):
+    session, truth = bare
+    mesh, table = session.mesh, session._sights()
+    ear = np.flatnonzero(truth == 20)
+    direction, share = tour.best_direction(table, mesh, ear, mesh.areas[ear])
+    shares = [mesh.areas[ear][tour.seen_from(table, mesh, d, tour.SEE_SLANT)[ear]].sum() / mesh.areas[ear].sum()
+              for d in range(len(tour.all_directions()))]
+    assert 0 < share == pytest.approx(max(shares))
+    assert direction == int(np.argmax(shares))  # the lowest number wins a tie

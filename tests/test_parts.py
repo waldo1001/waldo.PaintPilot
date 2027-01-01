@@ -1,7 +1,10 @@
 import numpy as np
 import pytest
+import scenes
 from conftest import cube
+from skimage.measure import marching_cubes
 
+from paintpilot import tour
 from paintpilot.session import PaintError
 
 
@@ -252,3 +255,107 @@ def test_a_repair_in_a_message_does_not_start_again(string):
     s.fill_all(2)
     out = s.inspect()
     assert "image" not in out and out["left"] == 0
+
+
+def tucked(voxel=0.22, joint=0.12):
+    """A box of 30 x 20 x 6 mm with a flat strap of 6 x 1.5 mm across it, on a foot at each end. Between the feet,
+    14 mm, the strap stands 1.2 mm clear, so its underside only sees the box. It runs 1 mm from an edge of the box:
+    from there a part of the underside can be seen."""
+    items = [scenes.box((0, 0, 3), (15, 10, 3)), scenes.box((0, 6, 7.95), (10, 3, 0.75))]
+    items += [scenes.box((x, 6, 6.6), (1.5, 3, 0.9)) for x in (-8.5, 8.5)]
+    axes = [np.arange(a, b, voxel) for a, b in ((-17, 17), (-12, 12), (-1.5, 10.5))]
+    grid = np.stack(np.meshgrid(*axes, indexing="ij"), -1)
+    field = -joint * np.log(sum(np.exp(-np.clip(f(grid), -3, 3) / joint) for f in items))
+    points, triangles, _, _ = marching_cubes(field, 0.0, spacing=(voxel,) * 3)
+    points = points + [a[0] for a in axes]
+    triangles = triangles[:, ::-1] if scenes._inward(points, triangles) else triangles
+    return points, triangles.astype(np.int32)
+
+
+@pytest.fixture
+def strap(open_mesh):
+    """The tucked strap in colour 1, and the triangles of its underside."""
+    s = open_mesh(tucked())
+    s.fill_all(1)
+    under = (s.mesh.normals[:, 2] < -0.9) & (s.mesh.centers[:, 2] - s.mesh.bounds[0][2] > 6.9)
+    return s, np.flatnonzero(under)
+
+
+def paint_under(s, triangles):
+    chosen = np.zeros(len(s.mesh.triangles), np.bool_)
+    chosen[triangles] = True
+    s._commit("under", 2, [s.paint.fill_change(chosen, 2)])
+
+
+def test_a_hidden_back_in_another_colour_is_listed(strap):
+    s, under = strap
+    paint_under(s, under)
+    labels = s._parts("medium")
+    part = int(np.bincount(labels[under], weights=s.mesh.areas[under]).argmax())
+    out = s.half_painted()
+    rows = [r for r in out["parts"] if r.get("hidden_side")]
+    assert [r["part"] for r in rows] == [part]
+    assert rows[0]["by_area_percent"] < 90 and rows[0]["main_color_percent"] >= 97
+    assert (rows[0]["main_color"], rows[0]["other_color"]) == (1, 2)
+    size = s.mesh.areas[labels == part].sum()
+    assert out["found"] == 1 and out["wrong_mm2"] == pytest.approx(s.mesh.areas[under[labels[under] == part]].sum(), abs=0.2)
+    assert size <= 400
+    assert s.half_painted(skip=1)["parts"] == [] and s.half_painted(skip=1)["found"] == 1
+
+
+def test_a_small_hidden_spot_is_not_listed(strap):
+    s, under = strap
+    far = np.linalg.norm(s.mesh.centers[under] - s.mesh.centers[under].mean(0), axis=1)
+    near = under[np.argsort(far)]
+    near = near[np.cumsum(s.mesh.areas[near]) < 1.8]
+    assert 1.0 < s.mesh.areas[near].sum() < 2.0
+    paint_under(s, near)
+    assert not [r for r in s.half_painted()["parts"] if r.get("hidden_side")]
+
+
+def test_parts_that_were_listed_stay_listed(string):
+    s = string
+    s.fill_all(1)
+    half = (bead_of(s) == 2) & (s.mesh.centers[:, 1] > s.mesh.centers[:, 1].mean())
+    s._commit("half", 2, [s.paint.fill_change(half, 2)])
+    out = s.half_painted(max_area=1000)
+    assert out["found"] == 1
+    row = out["parts"][0]
+    assert (row["main_color"], row["other_color"]) in ((1, 2), (2, 1))
+    assert "hidden_side" not in row and 40 <= row["by_area_percent"] <= 60
+
+
+def test_bands_stay_out(string):
+    string.band_parts([[1]], [1, 2], [0.55, 1.0], start="bottom")
+    out = string.half_painted(max_area=1e6)
+    assert out["found"] == 0 and out["parts"] == []
+
+
+def aim_at(s, triangles, **roots):
+    areas = s.mesh.areas[triangles]
+    facing = (s.mesh.normals[triangles] * areas[:, None]).sum(0)
+    return s._aim(s.mesh.centers[triangles], areas, facing, **roots)
+
+
+def test_the_view_comes_from_the_direction_that_shows_it(strap):
+    s, under = strap
+    straight, _, _, seen = aim_at(s, under)
+    assert not seen and s.cameras[straight].elevation < -89
+    direction, share = tour.best_direction(s._sights(), s.mesh, under, s.mesh.areas[under])
+    assert share > 0
+    views_before = set(s.cameras)
+    view, x, y, seen = aim_at(s, under, roots=under)
+    camera = s.cameras[view]
+    assert camera.elevation > -89 and set(s.cameras) - views_before == {view}
+    assert np.allclose(-camera.axes()[2], tour.all_directions()[direction], atol=1e-6)
+    hit = s.pick(view, x, y)
+    assert seen and hit["hit"] and hit["triangle"] in under
+
+
+def test_a_place_in_plain_sight_keeps_its_view(string):
+    s = string
+    front = np.flatnonzero((bead_of(s) == 2) & (s.mesh.normals[:, 1] < -0.7))
+    plain, _, _, seen = aim_at(s, front)
+    view, _, _, _ = aim_at(s, front, roots=front)
+    assert seen
+    assert (s.cameras[view].azimuth, s.cameras[view].elevation) == (s.cameras[plain].azimuth, s.cameras[plain].elevation)

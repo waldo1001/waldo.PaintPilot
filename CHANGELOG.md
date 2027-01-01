@@ -4,6 +4,7 @@ For users. The newest version is on top; the release page shows the same text.
 
 ## Unreleased
 
+- The AI now also finds a part with another colour on a side that is hard to see, such as the back of a belt, and gets a picture from the direction that shows most of it.
 - A check of the whole model also looks at colour borders in places that are hard to reach, such as behind a belt. It takes longer. *Looked at N% up close* is now the share of all surface that can be seen, so it is lower than before and rarely reaches 100.
 - When the AI checks the print, it never writes over a file, and it no longer moves a model with colour changes down to the bed, where the colours would change at the wrong places.
 - After Send your message is in the chat at once. The first message about a large model can take a few minutes to prepare, and the page now says so.
