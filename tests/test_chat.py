@@ -5,7 +5,10 @@ import os
 import sys
 import threading
 import time
+import traceback
+from pathlib import Path
 
+import numba
 import numpy as np
 import pytest
 from conftest import MMU, cube, write_project3
@@ -72,18 +75,55 @@ def app(tmp_path):
         talk.stop()
 
 
-def wait(app, busy=False):
-    deadline = time.monotonic() + 60  # a busy machine is slow; a chat that is ready returns at once
+def wait(app, busy=False, within=60):
+    deadline = time.monotonic() + within  # a busy machine is slow; a chat that is ready returns at once
+    cpu, state = time.process_time(), None
     while time.monotonic() < deadline:
         state = app.get("/api/chat").json()
         if state["busy"] == busy and (not busy or state["messages"][-1]["steps"]):
             return state
         time.sleep(0.05)
-    raise AssertionError("the chat did not get ready")
+    raise AssertionError(f"the chat did not get ready within {within} s\n" + what_it_was_doing(app.talk, state, time.process_time() - cpu))
+
+
+def what_it_was_doing(talk, state, cpu):
+    """For a wait that ran out, so that a hang (hardly any CPU, stacks that stand still) can be told from a slow machine.
+    Files are named without their folder: nothing personal goes into a log."""
+    state = state or talk.state()
+    last = {k: v[:80] if isinstance(v, str) else v for k, v in (state["messages"] or [{}])[-1].items() if k not in ("spots", "pictures", "doubts")}
+    process = talk.running
+    stand_in = "none" if process is None else "still running" if process.poll() is None else f"ended with {process.returncode}"
+    load = ", ".join(f"{x:.1f}" for x in os.getloadavg()) if hasattr(os, "getloadavg") else "unknown"
+    try:
+        layer = numba.threading_layer()
+    except ValueError:
+        layer = "none started"
+    told = [f"busy={state['busy']}, {len(state['messages'])} messages, the last: {last}", f"stand-in: {stand_in}",
+            f"CPU seconds of this process meanwhile: {cpu:.1f}; load average: {load}; cores: {os.cpu_count()}; numba threads: {layer}"]
+    frames = sys._current_frames()
+    for thread in threading.enumerate():
+        if thread.ident in frames:
+            stack = traceback.extract_stack(frames[thread.ident])[-15:]
+            told += [f"thread {thread.name}:"] + [f"  {os.path.basename(f.filename)}:{f.lineno} in {f.name}" for f in stack]
+    return "\n".join(told)
 
 
 def send(app, text, **more):
     return app.post("/api/chat", json={"do": "send", "text": text, "camera": CAMERA, **more})
+
+
+def test_a_chat_that_does_not_get_ready_says_what_it_was_doing(app):
+    send(app, "wait please"), wait(app, busy=True)
+    with pytest.raises(AssertionError) as told:
+        wait(app, within=1)  # it is still at work: the stand-in sleeps
+    text = str(told.value)
+    assert text.startswith("the chat did not get ready within 1 s")
+    assert "busy=True" in text and "'state': 'working'" in text and "'steps': 1" in text
+    assert "stand-in: still running" in text and "CPU seconds of this process meanwhile" in text
+    assert "paintpilot-job-1" in text and "in _read" in text  # the stacks: the job follows the stand-in
+    assert str(Path(__file__).parent) not in text and str(Path(chats.__file__).parent) not in text
+    app.post("/api/chat", json={"do": "stop"})
+    wait(app)
 
 
 def test_a_marked_spot_reaches_the_agent_with_pictures_and_parts(app):
