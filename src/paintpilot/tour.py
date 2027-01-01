@@ -5,16 +5,37 @@ from __future__ import annotations
 import numpy as np
 from numba import njit, prange
 
-from .hollows import axes
+from .hollows import axes, directions
 from .kernels import _raster_one
 
 SLANT = 0.4  # surface seen at a flatter angle than this (cosine) does not count as looked at
+DENSE = 192  # more directions, for borders that the first 50 do not reach
+FAR_SLANT = 0.05  # a flatter angle than this is not in sight at all
+GROUP = 48  # directions that are looked at in one go, so that the table of all of them stays small
+NEAR_BORDER = 1.0  # mm; surface this near to a colour border gets extra close-ups
+SMALLEST_EXTRA = 1.0  # mm2; an extra close-up that adds less is not made
 
 
 def angles() -> list[tuple[int, int]]:
     """(azimuth, elevation) of the viewing directions."""
     out = [(a, e) for e in (0, 35, -35) for a in range(0, 360, 30)]
     return out + [(a, e) for e in (65, -65) for a in range(0, 360, 60)] + [(0, 88), (0, -88)]
+
+
+def _toward(where) -> np.ndarray:
+    """The viewing directions of (azimuth, elevation) pairs as unit vectors."""
+    a, e = np.radians(np.array(where, float)).T
+    return np.stack([np.sin(a) * np.cos(e), -np.cos(a) * np.cos(e), np.sin(e)], 1)
+
+
+def all_directions() -> np.ndarray:
+    """The 50 directions of the tour, then DENSE more that are spread evenly."""
+    return np.concatenate([_toward(angles()), directions(DENSE)])
+
+
+def _bed(mesh) -> np.ndarray:
+    """What stands on the bed is not looked at."""
+    return (mesh.normals[:, 2] < -0.99) & (mesh.centers[:, 2] < mesh.bounds[0][2] + 0.05)
 
 
 @njit(cache=True, parallel=True)
@@ -62,47 +83,55 @@ def _visible(points, tris, normals, centers, toward, sides, ups, pixels, slant):
     return out
 
 
+def _tiles(mesh, d: int, mine: np.ndarray, side: np.ndarray, up: np.ndarray, tile: float) -> list[tuple]:
+    """(direction, triangles, middle, shift) of the tiles of one direction, on four grids half a tile apart."""
+    out = []
+    u, v = mesh.centers[mine] @ side, mesh.centers[mine] @ up
+    for shift in ((0, 0), (0.5, 0), (0, 0.5), (0.5, 0.5)):
+        i, j = np.floor(u / tile + shift[0]).astype(np.int64), np.floor(v / tile + shift[1]).astype(np.int64)
+        key = (i - i.min()) * (np.ptp(j) + 1) + j - j.min() if len(i) else i
+        order = np.argsort(key, kind="stable")
+        for group in np.split(order, np.flatnonzero(np.diff(key[order])) + 1) if len(order) else []:
+            middle = ((i[group[0]] + 0.5 - shift[0]) * tile, (j[group[0]] + 0.5 - shift[1]) * tile)
+            out.append((d, mine[group], middle, shift))
+    return out
+
+
+def _best(mesh, tiles: list[tuple], gain: np.ndarray, first: np.ndarray) -> int:
+    """The tile that shows the most surface that no view shows yet."""
+    # The gain only shrinks, so look again at the best one until it stays the best.
+    while True:
+        k = int(gain.argmax())
+        now = float(mesh.areas[tiles[k][1][first[tiles[k][1]] < 0]].sum())
+        fresh = now >= gain[k] - 1e-9
+        gain[k] = now
+        if fresh:
+            return k
+
+
 def plan(mesh, width: float, enough: float = 0.97, smallest: float = 3.0) -> tuple[list[dict], np.ndarray]:
     """Views of ``width`` mm, best first, until ``enough`` of the visible surface was in one of them.
 
     Returns the views and per triangle the number of the first view that shows it (-1: in none of them)."""
     where = angles()
-    a, e = np.radians(np.array(where, float)).T
-    toward = np.stack([np.sin(a) * np.cos(e), -np.cos(a) * np.cos(e), np.sin(e)], 1)
+    toward = _toward(where)
     sides, ups = axes(toward)
     seen = _visible(mesh.vertices, mesh.triangles, mesh.normals, mesh.centers, toward, sides, ups, 1100, SLANT)
-    # What stands on the bed is not looked at.
-    low = mesh.bounds[0][2]
-    seen[:, (mesh.normals[:, 2] < -0.99) & (mesh.centers[:, 2] < low + 0.05)] = False
+    seen[:, _bed(mesh)] = False
     reachable = seen.any(0)
     total = float(mesh.areas[reachable].sum())
     first = np.full(len(mesh.triangles), -1, np.int32)
-    # Tiles per direction, on four grids that are half a tile apart, a little smaller than the picture.
-    tile = 0.92 * width
+    # Tiles per direction, a little smaller than the picture.
     tiles = []
     for d in range(len(where)):
-        mine = np.flatnonzero(seen[d]).astype(np.int32)
-        u, v = mesh.centers[mine] @ sides[d], mesh.centers[mine] @ ups[d]
-        for shift in ((0, 0), (0.5, 0), (0, 0.5), (0.5, 0.5)):
-            i, j = np.floor(u / tile + shift[0]).astype(np.int64), np.floor(v / tile + shift[1]).astype(np.int64)
-            key = (i - i.min()) * (np.ptp(j) + 1) + j - j.min() if len(i) else i
-            order = np.argsort(key, kind="stable")
-            for group in np.split(order, np.flatnonzero(np.diff(key[order])) + 1) if len(order) else []:
-                tiles.append((d, mine[group], ((i[group[0]] + 0.5 - shift[0]) * tile, (j[group[0]] + 0.5 - shift[1]) * tile)))
+        tiles += _tiles(mesh, d, np.flatnonzero(seen[d]).astype(np.int32), sides[d], ups[d], 0.92 * width)
     gain = np.array([mesh.areas[t[1]].sum() for t in tiles])
     done, out = 0.0, []
     while done < enough * total:
-        # The gain only shrinks, so look again at the best one until it stays the best.
-        while True:
-            k = int(gain.argmax())
-            now = float(mesh.areas[tiles[k][1][first[tiles[k][1]] < 0]].sum())
-            fresh = now >= gain[k] - 1e-9
-            gain[k] = now
-            if fresh:
-                break
+        k = _best(mesh, tiles, gain, first)
         if gain[k] < smallest:
             break
-        d, group, (u, v) = tiles[k]
+        d, group, (u, v), _ = tiles[k]
         new = group[first[group] < 0]
         first[new] = len(out)
         done += gain[k]
@@ -113,3 +142,65 @@ def plan(mesh, width: float, enough: float = 0.97, smallest: float = 3.0) -> tup
         })
         gain[k] = 0
     return out, first
+
+
+def sights(mesh) -> np.ndarray:
+    """What every direction of ``all_directions`` sees: one bit per direction and triangle."""
+    toward = all_directions()
+    sides, ups = axes(toward)
+    bed = _bed(mesh)
+    rows = []
+    for at in range(0, len(toward), GROUP):
+        some = slice(at, at + GROUP)
+        seen = _visible(mesh.vertices, mesh.triangles, mesh.normals, mesh.centers, toward[some], sides[some], ups[some], 1100, FAR_SLANT)
+        seen[:, bed] = False
+        rows.append(np.packbits(seen, axis=1))
+    return np.concatenate(rows)
+
+
+def seen_from(table: np.ndarray, mesh, direction: int, slant: float) -> np.ndarray:
+    """Per triangle: does this direction see it at an angle above ``slant``?"""
+    bits = np.unpackbits(table[direction], count=len(mesh.triangles)).astype(np.bool_)
+    return bits & (mesh.normals @ all_directions()[direction] > slant)
+
+
+def can_be_seen(table: np.ndarray, count: int) -> np.ndarray:
+    """Per triangle: does any direction see it?"""
+    return np.unpackbits(np.bitwise_or.reduce(table, 0), count=count).astype(np.bool_)
+
+
+def extra(mesh, width: float, first: np.ndarray, stops: list[dict], table: np.ndarray, near: np.ndarray) -> list[dict]:
+    """More close-ups, for surface ``near`` a colour border that none of ``stops`` shows. They are added to ``stops``
+    and ``first`` is filled in place. Returns the added ones."""
+    toward = all_directions()
+    sides, ups = axes(toward)
+    tile = 0.92 * width
+    before = len(stops)
+    for round_ in (range(len(angles())), range(len(angles()), len(toward))):
+        tiles = []
+        for d in round_:
+            mine = np.flatnonzero(seen_from(table, mesh, d, SLANT) & (first < 0) & near).astype(np.int32)
+            tiles += _tiles(mesh, d, mine, sides[d], ups[d], tile)
+        if not tiles:
+            continue
+        gain = np.array([mesh.areas[t[1]].sum() for t in tiles])
+        while True:
+            k = _best(mesh, tiles, gain, first)
+            if gain[k] < SMALLEST_EXTRA:
+                break
+            d, group, (u, v), shift = tiles[k]
+            new = group[first[group] < 0]
+            depth = float((mesh.centers[new] @ toward[d]).mean())
+            # Also what else this direction sees in the same tile: it is in the picture too.
+            also = np.flatnonzero(seen_from(table, mesh, d, SLANT) & (first < 0))
+            where = [np.floor(mesh.centers[also] @ axis / tile + s) for axis, s in zip((sides[d], ups[d]), shift)]
+            mine = [np.floor(mesh.centers[new[0]] @ axis / tile + s) for axis, s in zip((sides[d], ups[d]), shift)]
+            first[also[(where[0] == mine[0]) & (where[1] == mine[1])]] = len(stops)
+            first[new] = len(stops)
+            stops.append({
+                "azimuth": float(np.degrees(np.arctan2(toward[d, 0], -toward[d, 1]))),
+                "elevation": float(np.degrees(np.arcsin(np.clip(toward[d, 2], -1, 1)))),
+                "center": sides[d] * u + ups[d] * v + toward[d] * depth, "extra": True,
+            })
+            gain[k] = 0
+    return stops[before:]

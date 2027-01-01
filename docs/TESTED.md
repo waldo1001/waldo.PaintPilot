@@ -29,6 +29,7 @@ Tested with **PrusaSlicer 3.0.0-beta1**. Times are from a Mac with Apple silicon
 | An Intel Mac | Cannot install it: numba 0.68 has no version for it |
 | Linux | The automatic tests, and on GitHub's Ubuntu with the Flatpak of PrusaSlicer 3.0.0-beta1, installed for one user as the README says: found without a setting, make a project, paint, mix, save and slice (15 tests in 44 s). Also a model outside the home folder, and a run that was stopped for taking too long left no PrusaSlicer behind. Nobody has used it on a Linux desktop yet |
 | *Open in PrusaSlicer* by hand (Windows, Linux, and a Mac without the menu way) | The page was used in headless Chrome on a Mac with the system made up. The steps were not tried with a real PrusaSlicer, and no file manager was started |
+| The close-ups of a check of the whole model, on a painted bust of 150 mm with 1,931,064 triangles, close-ups of 30 mm. Measured for spec 0085 on 2026-12-31 and 2027-01-01, **before it was built and not measured again with the built code** | Before: 122 close-ups, 14 calls of `inspect`, 92.1% of what can be seen, 17 of 31 spots that its user had marked as wrong in a close-up. With the extra close-ups of borders: 301 close-ups, 34 calls, 93.6%, 28 of 31; 90.6% of the surface that can be seen within 1 mm of a colour border. What can be seen, from 242 directions and not on the bed, is 86.3% of its surface. Looking from 50 directions took 2.9 s and from 192 directions 4.0 s. Whether the AI notices a mistake in these close-ups was not tried |
 
 ## Known limits
 
@@ -40,4 +41,4 @@ Tested with **PrusaSlicer 3.0.0-beta1**. Times are from a Mac with Apple silicon
 - The check after a message does not notice a whole thing that was forgotten.
 - More colour borders mean more printing time. Streaks on the coat of a large figure added 4 hours to 20.
 - The 3.0 file format belongs to a beta. A new version of PrusaSlicer can break PaintPilot.
-- *Looked at N% up close* counts what was in a picture of at most 20 mm wide, or a fifth of a large model. It does not say that the paint there is good, and surface that was painted after its picture was made still counts.
+- *Looked at N% up close* counts what was in a picture of at most 20 mm wide, or a fifth of a large model. It does not say that the paint there is good, and surface that was painted after its picture was made still counts. N is a share of the surface that one of 242 directions can see.

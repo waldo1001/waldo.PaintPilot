@@ -4,17 +4,18 @@ from __future__ import annotations
 
 import numpy as np
 from PIL import Image, ImageDraw
+from scipy.spatial import cKDTree
 
-from . import grain, kernels
+from . import grain, kernels, tour
 from . import view as views
 from .errors import PaintError
 from .hollows import find as find_holes
 from .hollows import openness
+from .leftovers import _border
 from .links import continuations
 from .parts import Parts
 from .raised import candidates, under
 from .raised import find as find_raised
-from .tour import plan
 
 DETAIL = {"finest": 0.08, "fine": 0.2, "medium": 0.4, "coarse": 0.8}
 HOLES = "holes"  # as detail: every hole is a part, and the rest of the model is number 0, which is no part
@@ -88,6 +89,33 @@ class PartTools:
             sight[(self.mesh.normals[:, 2] < -0.99) & (self.mesh.centers[:, 2] < self.mesh.bounds[0][2] + 0.05)] = 1e-3
             self.part_labels["sight"] = sight
         return self.part_labels["sight"]
+
+    def _sights(self) -> np.ndarray:
+        """What each of the directions of the tour sees."""
+        if "sights" not in self.part_labels:
+            self.part_labels["sights"] = tour.sights(self.mesh)
+        return self.part_labels["sights"]
+
+    def _near_border(self) -> np.ndarray:
+        """Per triangle: is its middle within NEAR_BORDER of something that touches another colour?"""
+        leaves = self.paint.leaves()
+        border = _border(self.mesh.neighbors, self.paint.states, leaves.state, *self.paint.links())
+        middles = np.concatenate([self.mesh.centers, leaves.corners.reshape(-1, 3, 3).mean(1)])[border]
+        if not len(middles):
+            return np.zeros(len(self.mesh.triangles), np.bool_)
+        far, _ = cKDTree(middles).query(self.mesh.centers, distance_upper_bound=tour.NEAR_BORDER, workers=1)
+        return far <= tour.NEAR_BORDER
+
+    def _plan_extras(self, width: float) -> None:
+        """The close-ups of borders that are hard to reach, for the paint of the moment a tour starts."""
+        at = (width, self._place(), self.operations)
+        if self.extra_at == at:
+            return
+        _, stops, first = self.tour
+        del stops[self.tour_fixed :]
+        first[first >= self.tour_fixed] = -1
+        tour.extra(self.mesh, width, first, stops, self._sights(), self._near_border())
+        self.extra_at = at
 
     def _seen(self, view: str, values: np.ndarray) -> np.ndarray:
         """The value of the triangle under every pixel of the picture, -1 beside the model."""
@@ -496,15 +524,18 @@ class PartTools:
                 width_mm = None  # the width that was told, given back: the same tour
             width = float(min(width_mm or going_on, near))  # a wider one is no error
             if self.tour is None or self.tour[0] != width:
-                self.tour = (width, *plan(self.mesh, width))
+                self.tour = (width, *tour.plan(self.mesh, width))
                 self.toured = set()
+                self.tour_fixed, self.extra_at = len(self.tour[1]), None
             _, stops, _ = self.tour
-            left = [i for i in range(len(stops)) if i not in self.toured]
+            all_shown = all(i in self.toured for i in range(len(stops)))
             # Without a message to say that a new check begins: all was shown, and it was painted since. Never within a
             # message, or a repair would start it again and again.
-            if start is None and not left and not self.in_message and self.shown_at != (self._place(), self.operations):
+            if start is None and all_shown and not self.in_message and self.shown_at != (self._place(), self.operations):
                 self.begin_tour()
-                left = list(range(len(stops)))
+            if not self.toured:
+                self._plan_extras(width)
+            left = [i for i in range(len(stops)) if i not in self.toured]
             chosen = left[:9] if start is None else list(range(start, min(start + 9, len(stops))))
             rows, pictures = [], []
             for i in chosen:
@@ -545,13 +576,14 @@ class PartTools:
             return float(self.mesh.areas[self.paint.states != then].sum() / self.mesh.areas.sum())
 
     def looked_at(self) -> float:
-        """Share of the visible surface that ``inspect`` has shown."""
-        if self.tour is None or not self.toured:
-            return 0.0
-        _, stops, first = self.tour
-        shown = np.isin(first, list(self.toured))
-        total = self.mesh.areas[first >= 0].sum() / stops[-1]["covered"]
-        return round(100 * float(self.mesh.areas[shown].sum() / total), 1)
+        """Share of the surface that can be seen which ``inspect`` has shown."""
+        with self.lock:
+            if self.tour is None or not self.toured:
+                return 0.0
+            _, _, first = self.tour
+            visible = tour.can_be_seen(self._sights(), len(first))
+            shown = np.isin(first, list(self.toured)) & visible
+            return round(100 * float(self.mesh.areas[shown].sum() / self.mesh.areas[visible].sum()), 1)
 
     def finish_unpainted(self, only_small: float = 0.0, preview=False, view=None) -> dict:
         """Give unpainted surface the colour of the part it belongs to, or of its closest painted neighbour part."""

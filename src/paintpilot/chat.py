@@ -65,7 +65,6 @@ PACES = {"quick": "Quick", "normal": "Normal", "detailed": "Detailed"}
 # In the pace Detailed one message is worked on in rounds, until the model was looked at or one of these is reached.
 ROUNDS = 4  # extra rounds after the first
 MINUTES = 20  # after this no new round starts
-LOOKED = 95.0  # percent of the visible surface, up close
 BARE = 0.5  # percent of the surface without paint
 # The pace goes with a message, not in the rules: Claude Code keeps the system prompt of the first message of a conversation.
 QUICK_NOTE = (
@@ -125,10 +124,10 @@ def _good(result: dict | None) -> bool:
     return result is not None and not result.get("is_error")
 
 
-def _still_open(care: dict, looked_before: float | None, called: set, told: set) -> list[str]:
+def _still_open(care: dict, left_before: int | None, called: set, told: set) -> list[str]:
     """What the next round of a job for the whole model has to do. ``told`` keeps what is said only once."""
     lines = []
-    if care["looked"] < LOOKED and care["left"] != 0 and (looked_before is None or round(care["looked"] - looked_before, 1) >= 1.0):
+    if care["left"] != 0 and (left_before is None or care["left"] is None or care["left"] < left_before):
         lines.append(f"You looked at {care['looked']:.0f}% of the surface up close. Go on with inspect until left is 0, and repair what you see.")
     if care["bare"] > BARE and "bare" not in told:
         told.add("bare")
@@ -478,6 +477,7 @@ class Chat:
         last good round, and what the answer tells about the rounds."""
         head = f"[{DETAILED_NOTE} {WHOLE_NOTE if whole else THING_NOTE}]\n"
         tells, told, entire = {"rounds": 1}, set(), False
+        left_before = None  # the close-ups that were left after the round before
         try:
             if not whole and self.session.operations <= before["operation"]:
                 return process, result, tells  # a question or a plan
@@ -485,8 +485,9 @@ class Chat:
             while answer["state"] == "working":
                 number = tells["rounds"] + 1
                 if entire:
-                    looked_before = tells.get("looked")
-                    lines = _still_open(self._measure(answer, tells), looked_before, called, told)
+                    care = self._measure(answer, tells)
+                    lines = _still_open(care, left_before, called, told)
+                    left_before = care["left"]
                     if not lines:
                         break
                     if number > 1 + ROUNDS:
