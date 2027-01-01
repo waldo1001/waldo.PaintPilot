@@ -58,7 +58,7 @@ A fix that needs a new choice is not a fix: it needs a spec.
 ```
 uv sync
 uv run ruff check .
-uv run pytest -m "not slicer"        # no PrusaSlicer needed; this is what CI runs, on macOS, Windows and Linux
+uv run pytest -m "not slicer" -n auto   # no PrusaSlicer needed, one worker per core; this is what CI runs, on macOS, Windows and Linux
 uv run pytest                        # also with the PrusaSlicer 3.0 beta, when it is installed
 uv run python tools/check_text.py    # dashes, personal paths, models, secrets
 uv run python tools/check_specs.py   # the specs are complete
