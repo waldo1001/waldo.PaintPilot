@@ -500,6 +500,7 @@ def build(session: Session, chat=None, keeper=None, asked: str | None = None) ->
             opening.release()
 
     def save_case() -> dict:
+        cases.ready(session, chat)  # at once, also while the keeper waits for long work
         # The keeper writes the same memory file in the background.
         with keeper.busy if keeper else contextlib.nullcontext():
             made = cases.save(session, chat)

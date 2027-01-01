@@ -6,6 +6,7 @@ checks against such a case. A case stays in PaintPilot's own folder: nothing is 
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
@@ -27,7 +28,26 @@ def folder() -> Path:
     return library.FOLDER / "cases"
 
 
-def _history(source: str, name: str) -> bytes:
+def _nameless(value, project: str):
+    """The same, without the folder of the project in any text: an answer can name it."""
+    if isinstance(value, dict):
+        return {k: _nameless(v, project) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_nameless(v, project) for v in value]
+    if not isinstance(value, str):
+        return value
+    folder, name = os.path.split(project)
+    for spelled in (project, project.replace(os.sep, "/")):
+        value = value.replace(spelled, name)
+    if os.path.dirname(folder) == folder:  # the root of a disk: its name is in every path
+        return value
+    folders = (folder, folder.replace(os.sep, "/"))
+    for gone in [f + sep for f in folders for sep in (os.sep, "/")] + list(folders):
+        value = value.replace(gone, "")
+    return value
+
+
+def _history(source: str, project: str) -> bytes:
     """The memory of the project, without what says who made it: the folder, the conversation, pictures, doubts."""
     out = io.BytesIO()
     with zipfile.ZipFile(source) as old, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as new:
@@ -35,8 +55,9 @@ def _history(source: str, name: str) -> bytes:
             data = old.read(member)
             if member == "project.json":
                 head = json.loads(data)
-                head["path"] = name
-                head["chat"] = {"messages": [{k: m[k] for k in KEPT if k in m} for m in head["chat"]["messages"]]}
+                head["path"] = os.path.basename(project)
+                kept = [{k: m[k] for k in KEPT if k in m} for m in head["chat"]["messages"]]
+                head["chat"] = {"messages": _nameless(kept, project)}
                 data = json.dumps(head).encode()
             new.writestr(member, data)
     return out.getvalue()
@@ -51,13 +72,40 @@ def _free(stem: str) -> Path:
     return target
 
 
+def _not_busy(chat) -> None:
+    if chat.busy:
+        raise PaintError("Wait until PaintPilot is ready with your message.")
+
+
+def ready(session: Session, chat) -> None:
+    """Refuse a press that cannot go on, before anything that waits for the work that is going on."""
+    session._need_project()
+    with chat.lock:
+        _not_busy(chat)
+
+
+@contextlib.contextmanager
+def _both(session: Session, chat):
+    """The locks of the chat and the session, in the order of ``send``, so that no message starts meanwhile. The one of
+    the chat is not held while the session's is waited for: the page reads the chat all the time."""
+    while True:
+        with chat.lock:
+            _not_busy(chat)
+            if session.lock.acquire(blocking=False):
+                try:
+                    yield
+                finally:
+                    session.lock.release()
+                return
+        with session.lock:  # wait here, holding nothing of the chat
+            pass
+
+
 def save(session: Session, chat) -> dict:
     """A new case of the open project. The project is only read."""
-    # The chat before the session, the order of ``send``: no new message starts while the case is made.
-    with _ONE, chat.lock, session.lock:
+    ready(session, chat)
+    with _ONE, _both(session, chat):
         session._need_project()
-        if chat.busy:
-            raise PaintError("Wait until PaintPilot is ready with your message.")
         if session.unsaved():
             raise PaintError("Save first.")
         messages = [m for m in chat.export()["messages"] if m["who"] == "you"]
@@ -66,7 +114,7 @@ def save(session: Session, chat) -> dict:
             raise PaintError("Mark at least one spot in the chat first. A learning case is measured by the spots you marked.")
         made = memory.write(session, chat)
         project = Path(session.project.path)
-        history = _history(made, project.name)
+        history = _history(made, session.project.path)
         with zipfile.ZipFile(io.BytesIO(history)) as z:
             head = json.loads(z.read("project.json"))
         told = {

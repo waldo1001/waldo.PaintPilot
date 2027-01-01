@@ -297,7 +297,10 @@ Built on branch `spec/0093-learning-case`, 2027-01-01, after 0085.
 
 **Beside the contract:**
 
-- `web.py` holds the lock of the `Keeper` while a case is saved. The `Keeper` writes the same memory file in the background, and `memory.write` has one temporary name per process. `cases.save` also takes a lock of its own, that of the chat and that of the session, in the order of `send`.
+- `web.py` holds the lock of the `Keeper` while a case is saved. The `Keeper` writes the same memory file in the background, and `memory.write` has one temporary name per process. `cases.save` also takes a lock of its own.
+- Step 2 of `save`, the busy chat, is also checked before anything waits for the session or the `Keeper`, and once more while the case is made. `save` takes the lock of the chat and that of the session in the order of `send`, but does not hold the first while it waits for the second. While a message is still being prepared, `send` holds the lock of the chat itself, so a press then waits for it, off the event loop. While a case is being written, both locks are held.
+- In the texts of the messages the full path of the project becomes the file name, and its folder is taken out, also written with `/`. Not the folder when it is the root of a disk.
+- A start, an end or (with `after_message`) a message before the start without `before` stops the tool with the sentence about the history.
 - A place may have a key `count`. The tour gives one place, and its `places` column is the `stops` of `inspect`.
 - The JSON of `--json`: `case` is `{"name", "triangles"}`, `marks` is `{"counting", "all"}`, `marks` of a row is `{"found", "of"}`, and `end` is null for the end of the history.
 - One line of style in `index.html` for the new section.
@@ -305,11 +308,11 @@ Built on branch `spec/0093-learning-case`, 2027-01-01, after 0085.
 
 **Measured:** the smoke of section 8 in headless Chromium, on the made-up chest saved as an own project (9,316 triangles), with a stand-in for Claude Code. A strap was painted wrong by hand, marked, repaired with a bucket fill and saved. The case is 0.1 MB, `history.zip` in it has the file name as `path` and neither the temporary folder nor the id of the conversation. `tools/case.py` gave 1 of 1 mark, 1646.15 mm2 repaired and five rows; only `tour` lists the spot. It took 26.3 s for the tour and 1.2 s for `after_message`, on a computer that was also doing other work. The named mutation made `test_nothing_personal_is_in_a_case` fail.
 
+**Also tried**, in the same browser, with the session held as long work holds it and a message being worked on: the press was refused after 0.06 s, the chat could be read and *Stop* worked, and afterwards a case was saved. An answer that named the full path of the project has the file name in the case. The computer was busy.
+
 **Not tested:** a case of a real model or of the bust; the real Claude Code; the real file manager (*Show in folder* was replaced); Windows, Linux, Safari and Firefox.
 
 **Seen while building, not covered by this spec:**
 
 - A repair made with Undo (by the button, *Take this back* or the AI's `undo`) cannot be measured. The steps that were undone are not what `restore` goes back over, so the paint at the start lacks the flaw: on a cube the mark was `not there at the start` and the repaired area 0.
-- A chat whose older messages lost their `before` (the project was changed by another program) can be saved, but `tools/case.py` ends with a Python error when the start, the end or the message before the start is such a message.
-- A message or answer that itself names the folder of the project keeps it: only the keys are filtered, not the text. Criterion 3 does not hold for such a chat.
 - A project that another program wrote after it was opened can be saved as a case; the tool then says that the history does not fit.

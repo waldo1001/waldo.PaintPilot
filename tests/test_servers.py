@@ -10,10 +10,11 @@ import pytest
 from conftest import cube, write_project3
 from PIL import Image
 from starlette.testclient import TestClient
-from test_cases import a_chat
+from test_cases import Held, a_chat, beside
 
 from paintpilot import cases, example, mcp_server, printers, project3, slicer, web
 from paintpilot import chat as chats
+from paintpilot.memory import Keeper
 from paintpilot.session import Session
 
 BRIEF_TOOLS = {
@@ -322,6 +323,17 @@ def test_a_refused_case_tells_why(tmp_path):
     one.session.fill_all(3)
     answer = bare(one.session, one.talk).post("/api/case", json={})
     assert answer.status_code == 400 and answer.json() == {"error": "Save first."}
+
+
+def test_a_busy_chat_is_refused_before_the_keeper_is_waited_for(tmp_path):
+    one = a_chat(tmp_path)
+    keeper = Keeper(one.session, one.talk)
+    client = TestClient(web.build(one.session, one.talk, keeper), base_url="http://127.0.0.1:8737")
+    one.talk.busy = True
+    with Held(keeper.busy):
+        ended, out = beside(lambda: client.post("/api/case", json={}).json())
+        assert ended.wait(20), "the button waited for the keeper"
+    assert out[0] == {"error": "Wait until PaintPilot is ready with your message."}
 
 
 def test_show_the_case_in_the_folder(tmp_path, monkeypatch):

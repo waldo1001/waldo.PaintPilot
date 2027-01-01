@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from conftest import cube, write_project3
-from test_cases import BACK, FRONT, a_case, a_chat, an_open_chat, say, stroke
+from test_cases import BACK, FRONT, a_case, a_chat, an_open_chat, flaw_and_repair, say, stroke
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "tools"))
 import case
@@ -199,6 +199,40 @@ def test_a_history_that_does_not_fit_is_refused(tmp_path):
     with pytest.raises(SystemExit) as stop:
         case.main([str(other)])
     assert str(stop.value) == "The history does not fit the project in this case."
+
+
+def a_case_that_lost(tmp_path, number):
+    """A chat of which the message with this id cannot be taken back any more: it has no ``before``."""
+    one = a_chat(tmp_path)  # messages 1 and 3, the spot is in 3
+    flaw_and_repair(one.session, one.talk, "and again")  # message 5
+    next(m for m in one.talk.messages if m["id"] == number)["before"] = None
+    return cases.folder() / cases.save(one.session, one.talk)["case"]
+
+
+LOST = "The history does not fit the project in this case."
+
+
+def test_a_start_without_its_paint_is_refused(tmp_path):
+    case_file = a_case_that_lost(tmp_path, 3)
+    with pytest.raises(SystemExit) as stop:
+        case.main([str(case_file), "--check", "islands"])
+    assert str(stop.value) == LOST
+
+
+def test_an_end_without_its_paint_is_refused(tmp_path):
+    case_file = a_case_that_lost(tmp_path, 5)
+    with pytest.raises(SystemExit) as stop:
+        case.main([str(case_file), "--check", "islands", "--end", "5"])
+    assert str(stop.value) == LOST
+
+
+def test_after_message_without_the_paint_of_the_message_before_is_refused(tmp_path):
+    case_file = a_case_that_lost(tmp_path, 1)
+    for arguments in ([], ["--check", "after_message"]):
+        with pytest.raises(SystemExit) as stop:
+            case.main([str(case_file), *arguments])
+        assert str(stop.value) == LOST
+    assert case.main([str(case_file), "--check", "islands"]) == 0
 
 
 def test_start_and_end_choose_the_range(tmp_path):

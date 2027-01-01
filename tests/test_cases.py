@@ -3,6 +3,8 @@
 import base64
 import io
 import json
+import os
+import threading
 import time
 import zipfile
 from datetime import datetime
@@ -121,11 +123,17 @@ def test_nothing_personal_is_in_a_case(tmp_path):
     one.talk.messages[-1]["doubts"] = [{"what": "x"}]
     one.talk.conversation = "conversation-7f3a91"
     assert any(m.get("pictures") for m in one.talk.messages)
+    folder, project = os.path.dirname(one.session.project.path), one.session.project.path
+    one.talk.messages[-1]["text"] = f"Saved in {project}."
+    one.talk.messages[-2]["text"] = f"put it in {folder}{os.sep}copy.3mf, or in {folder} itself, or in {folder.replace(os.sep, '/')}/x"
     saved = cases.save(one.session, one.talk)
     text = history(cases.folder() / saved["case"])
     head = json.loads(text)
     assert head["path"] == "boat.3mf"
     assert str(tmp_path) not in text and json.dumps(str(tmp_path))[1:-1] not in text
+    assert str(tmp_path).replace(os.sep, "/") not in text
+    assert head["chat"]["messages"][-1]["text"] == "Saved in boat.3mf."
+    assert head["chat"]["messages"][-2]["text"] == "put it in copy.3mf, or in  itself, or in x"
     assert "conversation-7f3a91" not in text and set(head["chat"]) == {"messages"}
     messages = head["chat"]["messages"]
     assert len(messages) == 6 and all(set(m) <= set(cases.KEPT) for m in messages)
@@ -201,3 +209,92 @@ def test_recall_without_a_place_is_as_before(tmp_path):
     out = memory.recall(again, chats.Chat(again))
     assert out == {"remembered": True, "steps": True, "unsaved": False}
     assert len(again.done) == len(one.session.done) and np.array_equal(again.paint.states, one.session.paint.states)
+
+
+def test_a_folder_that_is_the_root_of_a_disk_is_not_taken_out():
+    root = os.path.abspath(os.sep)
+    project = os.path.join(root, "boat.3mf")
+    assert cases._nameless(f"see {project} and a{os.sep}b", project) == f"see boat.3mf and a{os.sep}b"
+
+
+class Watched:
+    """The lock of a session, which also tells that somebody else is waiting for it."""
+
+    def __init__(self):
+        self.lock, self.waiting, self.owner = threading.RLock(), threading.Event(), None
+
+    def acquire(self, blocking=True, timeout=-1):
+        if self.lock.acquire(blocking=False):
+            return True
+        self.waiting.set()
+        return self.lock.acquire(blocking, timeout) if blocking else False
+
+    def release(self):
+        self.lock.release()
+
+    def __enter__(self):
+        self.acquire()
+
+    def __exit__(self, *_):
+        self.release()
+
+
+class Held:
+    """Another thread has a lock, as a long piece of work does."""
+
+    def __init__(self, lock):
+        held, self.done = threading.Event(), threading.Event()
+
+        def hold():
+            with lock:
+                held.set()
+                self.done.wait(60)
+
+        self.thread = threading.Thread(target=hold, daemon=True)
+        self.thread.start()
+        assert held.wait(20)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.done.set()
+        self.thread.join(20)
+
+
+def beside(work):
+    """Run in another thread; gives an event that is set when it ended, and what came out."""
+    ended, out = threading.Event(), []
+
+    def run():
+        try:
+            out.append(work())
+        except Exception as error:
+            out.append(error)
+        ended.set()
+
+    threading.Thread(target=run, daemon=True).start()
+    return ended, out
+
+
+def test_a_busy_chat_is_refused_at_once_during_work(tmp_path):
+    one = a_chat(tmp_path)
+    one.talk.busy = True
+    with Held(one.session.lock):
+        ended, out = beside(lambda: cases.save(one.session, one.talk))
+        assert ended.wait(20), "the button waited for the work"
+        assert str(out[0]) == "Wait until PaintPilot is ready with your message."
+        told, _ = beside(one.talk.state)
+        assert told.wait(20), "the chat could not be read"
+
+
+def test_the_chat_can_be_read_while_a_case_waits_for_work(tmp_path):
+    one = a_chat(tmp_path)
+    one.session.lock = lock = Watched()
+    with Held(lock):
+        ended, out = beside(lambda: cases.save(one.session, one.talk))
+        assert lock.waiting.wait(20)
+        told, _ = beside(one.talk.state)
+        assert told.wait(20), "the case holds the lock of the chat while it waits"
+        assert not ended.is_set()
+    assert ended.wait(60) and out[0]["spots"] == 1

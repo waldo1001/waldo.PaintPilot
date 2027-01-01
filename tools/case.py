@@ -28,6 +28,8 @@ from scipy.spatial import cKDTree
 from paintpilot import cases, leftovers, memory, smooth
 from paintpilot.session import Session
 
+LOST = "The history does not fit the project in this case."
+
 
 def colours(session: Session) -> np.ndarray:
     """One colour per triangle: of a split one the colour with the most area."""
@@ -151,6 +153,13 @@ def _message(users: list[dict], number) -> int:
     raise SystemExit(f"There is no such message: {number}")
 
 
+def _before(message: dict) -> dict:
+    """How the model was when the message was sent. A message from before the history was lost cannot say it."""
+    if not message.get("before"):
+        raise SystemExit(LOST)
+    return message["before"]
+
+
 def _opened(case_file: Path, room: Path) -> tuple[Session, dict, list[dict]]:
     """The case in a session: what case.json says, and the messages of the user."""
     with zipfile.ZipFile(case_file) as z:
@@ -163,7 +172,7 @@ def _opened(case_file: Path, room: Path) -> tuple[Session, dict, list[dict]]:
     session = Session()
     session.open(str(project))
     if not memory.recall(session, None, history).get("steps"):
-        raise SystemExit("The history does not fit the project in this case.")
+        raise SystemExit(LOST)
     with zipfile.ZipFile(history) as z:
         messages = json.loads(z.read("project.json"))["chat"]["messages"]
     return session, told, [m for m in messages if m["who"] == "you"]
@@ -189,16 +198,17 @@ def run(options: argparse.Namespace, room: Path) -> dict:
         stop = _message(users, options.end)
         if stop <= start:
             raise SystemExit(f"There is no such message: {options.end}")
-        session.restore(**users[stop]["before"])
+        session.restore(**_before(users[stop]))
     end = colours(session)
-    session.restore(**users[start]["before"])
+    session.restore(**_before(users[start]))
     now = colours(session)
     spots = [spot for message in users[start:stop] for spot in message.get("spots") or []]
     marked = [spot for spot in spots if now[spot["triangle"]] == spot["color"]]
     repaired = now != end
 
-    checks = {**CHECKS, "after_message": functools.partial(after_message, before=users[start - 1]["before"] if start else None)}
     names = options.check or ([] if options.tried else list(NAMES))
+    previous = _before(users[start - 1]) if start and "after_message" in names else None
+    checks = {**CHECKS, "after_message": functools.partial(after_message, before=previous)}
     wanted = [(name, checks[name]) for name in names] + [(name, _tried(name)) for name in options.tried or []]
     paint = memory.digest(session.paint.states, session.paint.trees)
     rows = []
