@@ -27,6 +27,8 @@ FRAMES_KEPT = 12
 HAIR = 1e-3  # mm; corners and layers that are this close are at the same height
 MOVED = "The model was moved or resized in the file since it was opened. Open the file again"
 SAME = 5e-5  # mm; PrusaSlicer compares a layer and the height of a change to 1e-4
+KEPT_AS_TOOLHEAD = ("Nothing is painted with these mixes, but an object, a part or a print setting has them as its toolhead, so they stay. "
+                    "To remove them, the user first chooses another toolhead there in PrusaSlicer.")
 
 
 @dataclass
@@ -211,7 +213,7 @@ class Session(PartTools, Aftercare):
         was, now = heights(self.project.parts), heights(fresh.parts)
         if len(was) != len(now) or any(a.shape != b.shape or not np.allclose(a, b, rtol=0, atol=HAIR) for a, b in zip(was, now)):
             self.moved = True
-        for name in ("can_change", "layer_height", "first_layer", "other_heights"):
+        for name in ("can_change", "layer_height", "first_layer", "other_heights", "named"):
             setattr(self.project, name, getattr(fresh, name))
 
     def _write(self, target: str) -> dict:
@@ -375,6 +377,33 @@ class Session(PartTools, Aftercare):
                 out["advice"] = ("No mix of these filaments gives this colour. Use the best one and tell the user what is different, "
                                  "or name a filament of this colour and the least used toolhead for it.")
             return out
+
+    def _unpainted_mixes(self) -> list[int]:
+        """The numbers of the mixes that no whole triangle and no piece of a split triangle has."""
+        used = set(np.unique(self.paint.states).tolist()) | set(np.unique(self.paint.leaves().state).tolist())
+        return sorted(m["id"] for m in self.palette.mixes if m["id"] not in used)
+
+    def unused_mixes(self) -> list[int]:
+        """The mixes that nothing is painted with and that no setting has as its toolhead."""
+        with self.lock:
+            return [n for n in self._unpainted_mixes() if n not in self.project.named]
+
+    def toolhead_mixes(self) -> list[int]:
+        """The mixes that nothing is painted with, that stay because a setting has them as its toolhead."""
+        with self.lock:
+            return [n for n in self._unpainted_mixes() if n in self.project.named]
+
+    def remove_unused_mixes(self) -> dict:
+        with self.lock:
+            self._need_project()
+            unused, kept = self.unused_mixes(), self.toolhead_mixes()
+            why = {"kept_as_toolhead": kept, "why_kept": KEPT_AS_TOOLHEAD} if kept else {}
+            if not unused:
+                return {"removed": [], "left": len(self.palette.mixes), "note": "Every mix in the list is used.", **why}
+            before = self._palette_now()
+            self.palette.remove_mixes(unused)
+            self._palette_operation(f"remove {len(unused)} unused mixes", -1, [], before)
+            return self._told({"operation": self.done[-1].number, "removed": unused, "left": len(self.palette.mixes), **why})
 
     def set_toolhead_color(self, toolhead: int, color: str) -> dict:
         with self.lock:

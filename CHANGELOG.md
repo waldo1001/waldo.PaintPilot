@@ -4,6 +4,7 @@ For users. The newest version is on top; the release page shows the same text.
 
 ## Unreleased
 
+- Colour mixes that nothing uses can be removed: ask in the chat, or use *Remove unused mixes* in the Print tab. Undo brings them back. A mix that is the toolhead of an object, a part or a print setting stays.
 - The AI now also finds a part with another colour on a side that is hard to see, such as the back of a belt, and gets a picture from the direction that shows most of it.
 - *Save a learning case*, in the tab *By hand, colours*: when you marked spots that a check missed, this keeps a copy of the model, the chat and the paint steps on your computer, to measure the checks against. Nothing is sent anywhere.
 - A check of the whole model also looks at colour borders in places that are hard to reach, such as behind a belt. It takes longer. *Looked at N% up close* is now the share of all surface that can be seen, so it is lower than before and rarely reaches 100.
