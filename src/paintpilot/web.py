@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import itertools
 import json
 import os
@@ -20,7 +21,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import check, claude_setup, example, folders, library, packing, printers, project3, slicer, strip, views_of_spots
+from . import cases, check, claude_setup, example, folders, library, packing, printers, project3, slicer, strip, views_of_spots
 from .errors import Needs
 from .session import PaintError, Session
 from .view import Camera
@@ -221,6 +222,7 @@ class PrintCheck:
 
 def build(session: Session, chat=None, keeper=None, asked: str | None = None) -> Starlette:
     printing = PrintCheck(session)
+    last_case: list[str] = []  # the last learning case of this run, for "Show in folder"
 
     def sentences() -> dict | None:
         if not example.is_open(session):
@@ -497,11 +499,27 @@ def build(session: Session, chat=None, keeper=None, asked: str | None = None) ->
         finally:
             opening.release()
 
-    def reveal(gcode: bool) -> dict:
-        """Show the open project, or the last G-code made here, in the file manager. The page gives no path."""
-        if gcode:
+    def save_case() -> dict:
+        cases.ready(session, chat)  # at once, also while the keeper waits for long work
+        # The keeper writes the same memory file in the background.
+        with keeper.busy if keeper else contextlib.nullcontext():
+            made = cases.save(session, chat)
+        last_case[:] = [made.pop("path")]
+        return made
+
+    async def post_case(_):
+        return await answer(save_case)
+
+    def reveal(what) -> dict:
+        """Show the open project, the last G-code or the last learning case made here, in the file manager.
+        The page gives no path."""
+        if what == "gcode":
             if not (path := printing.made):
                 raise PaintError("No G-code has been made yet.")
+        elif what == "case":
+            if not last_case:
+                raise PaintError("No learning case has been saved yet.")
+            path = last_case[0]
         else:
             with session.lock:
                 session._need_project()
@@ -520,7 +538,7 @@ def build(session: Session, chat=None, keeper=None, asked: str | None = None) ->
         return body if isinstance(body, dict) else {}
 
     async def post_reveal(request: Request):
-        return await answer(reveal, (await told_by_page(request)).get("what") == "gcode")
+        return await answer(reveal, (await told_by_page(request)).get("what"))
 
     async def get_print(_):
         return JSONResponse(printing.state())
@@ -542,7 +560,8 @@ def build(session: Session, chat=None, keeper=None, asked: str | None = None) ->
         tools = mcp_server.build(session).streamable_http_app(stateless_http=True, json_response=True)
         lifespan = lambda _: tools.router.lifespan_context(tools)  # noqa: E731
         talking = [Route("/api/chat", get_chat), Route("/api/chat", post_chat, methods=["POST"]),
-                   Route("/api/setup", get_setup), Route("/api/setup", post_setup, methods=["POST"]), *tools.routes]
+                   Route("/api/setup", get_setup), Route("/api/setup", post_setup, methods=["POST"]),
+                   Route("/api/case", post_case, methods=["POST"]), *tools.routes]
 
     app = Starlette(
         lifespan=lifespan,

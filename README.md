@@ -163,6 +163,13 @@ a colour and click. Drag turns, right drag moves, the wheel zooms, Shift and dra
 line or a lasso. *Reach* limits how far a smart fill may spread. *Follow AI* shows the view that Claude uses.
 Hand strokes and AI strokes share one undo history.
 
+## Help PaintPilot learn
+
+When you mark spots that a check missed and have them repaired, that shows what PaintPilot does not find yet. In `paintpilot app`,
+*Save a learning case* at the bottom of *By hand, colours* keeps a copy of the model, the paint steps, and your messages and marked
+spots in one zip, in the folder `cases` of PaintPilot's data folder. Nothing is sent anywhere. The file holds your model: keep it to
+yourself when the model is not yours to share. `uv run python tools/case.py CASE.zip` scores the checks against it.
+
 ## Good to know
 
 - There are three kinds of paint. **Parts** (a bead, a feather) get one colour each. **Streaking**, ragged streaks
@@ -194,6 +201,7 @@ Hand strokes and AI strokes share one undo history.
 | [chat.py](src/paintpilot/chat.py), [views_of_spots.py](src/paintpilot/views_of_spots.py) | the chat beside the model, and what the agent sees of a marked spot |
 | [leftovers.py](src/paintpilot/leftovers.py), [aftercare.py](src/paintpilot/aftercare.py) | the check after a message, variations, names |
 | [memory.py](src/paintpilot/memory.py), [library.py](src/paintpilot/library.py) | what is kept per project; your filaments and looks |
+| [cases.py](src/paintpilot/cases.py), [case.py](tools/case.py) | learning cases, and the scores of the checks against them |
 | [example.py](src/paintpilot/example.py), [site](site/index.html) | the treasure chest made by code, and the demo page that plays a recorded chat on it |
 | [packing.py](src/paintpilot/packing.py), [scene.js](src/paintpilot/static/scene.js) | the paint as bytes, and how the page draws them |
 | [folders.py](src/paintpilot/folders.py) | what the file window of the page shows |
