@@ -1,19 +1,26 @@
+import json
 import re
 import sys
 import tomllib
+import zipfile
 from pathlib import Path
 
 import numpy as np
 import pytest
-from conftest import cube
+from conftest import cube, write_project3
+from test_cases import BACK, FRONT, a_case, a_chat, an_open_chat, flaw_and_repair, say, stroke
 
 from paintpilot import project3
 from paintpilot.session import Session
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "tools"))
+import case
 import check_specs
 import check_text
 import release_notes
+import scenes
+
+from paintpilot import cases, views_of_spots
 
 SECTIONS = "".join(f"## {s}\n\ntext\n\n" for s in check_specs.SECTIONS)
 
@@ -158,3 +165,212 @@ def test_the_project_keeps_the_mixes_that_are_left(open_mesh, tmp_path):
     assert [m["id"] for m in again.palette.mixes] == [third]
     np.testing.assert_array_equal(again.paint.states, s.paint.states)
     assert again.paint.trees.keys() == s.paint.trees.keys()
+
+
+def scored(case_file, tmp_path, *arguments):
+    out = tmp_path / "scores.json"
+    assert case.main([str(case_file), "--json", str(out), *arguments]) == 0
+    return json.loads(out.read_text(encoding="utf-8"))
+
+
+def an_idea(folder, monkeypatch, name, body):
+    """A module with one check, as somebody with a new idea writes it. Every test takes another name: Python keeps modules."""
+    (folder / f"{name}.py").write_text("import numpy as np\n\n\ndef check(session):\n" + body, encoding="utf-8")
+    monkeypatch.chdir(folder)
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    return f"{name}:check"
+
+
+def lists(triangles, color=None):
+    return f"    return [{{'triangles': np.array({[int(t) for t in triangles]}), 'color': {color}}}]\n"
+
+
+def test_a_case_is_scored(tmp_path, capsys):
+    one = a_case(tmp_path)
+    before = one.case.read_bytes()
+    out = scored(one.case, tmp_path)
+    assert out["case"] == {"name": "boat.3mf", "triangles": len(one.session.paint.states)}
+    assert out["start"] == 3 and out["end"] is None and out["marks"] == {"counting": 1, "all": 1}
+    stroke = float(one.session.mesh.areas[[one.spot["triangle"], one.spot["triangle"] + 1]].sum())
+    assert out["repaired_mm2"] == pytest.approx(stroke, abs=0.01)
+    assert [row["name"] for row in out["checks"]] == ["half_painted", "odd_parts", "islands", "tour", "after_message"]
+    columns = {"places", "listed_mm2", "marks", "agree_mm2", "other_mm2", "kept_mm2", "repaired_percent", "seconds"}
+    assert all(columns <= set(row) for row in out["checks"])
+    assert one.case.read_bytes() == before
+    told = capsys.readouterr().out
+    assert "boat.3mf" in told and "half_painted" in told and "after_message" in told
+
+
+def test_an_exact_check_scores_full(tmp_path, monkeypatch):
+    one = a_case(tmp_path)
+    middle = [one.spot["triangle"], one.spot["triangle"] + 1]
+    idea = an_idea(tmp_path, monkeypatch, "exact_idea", lists(middle, 2))
+    out = scored(one.case, tmp_path, "--try", idea)
+    (row,) = out["checks"]
+    assert row["name"] == idea and row["marks"] == {"found": 1, "of": 1}
+    assert row["agree_mm2"] == pytest.approx(out["repaired_mm2"]) and row["other_mm2"] == 0 and row["kept_mm2"] == 0
+    assert row["repaired_percent"] == 100
+
+
+def test_a_check_beside_it_scores_nothing(tmp_path, monkeypatch):
+    one = a_case(tmp_path)
+    back = np.flatnonzero(one.session.mesh.normals[:, 1] > 0.9)
+    idea = an_idea(tmp_path, monkeypatch, "beside_idea", lists(back, 2))
+    (row,) = scored(one.case, tmp_path, "--try", idea)["checks"]
+    assert row["marks"] == {"found": 0, "of": 1} and row["agree_mm2"] == 0 and row["repaired_percent"] == 0
+    assert row["kept_mm2"] == pytest.approx(float(one.session.mesh.areas[back].sum()), abs=0.01)
+
+
+def test_a_mark_close_by_counts(tmp_path, monkeypatch):
+    one = a_case(tmp_path, cells=60)  # small triangles: the middle of the next one is within 0.3 mm of a click
+    mesh, marked = one.session.mesh, one.spot["triangle"]
+    near = [n for n in mesh.neighbors[marked] if np.linalg.norm(mesh.centers[n] - one.spot["point"]) <= 0.3]
+    assert near
+    idea = an_idea(tmp_path, monkeypatch, "near_idea", lists(near[:1]))
+    (row,) = scored(one.case, tmp_path, "--try", idea)["checks"]
+    assert row["marks"] == {"found": 1, "of": 1}
+    (row,) = scored(one.case, tmp_path, "--try", idea, "--near", "0")["checks"]
+    assert row["marks"] == {"found": 0, "of": 1}
+
+
+def test_a_mark_that_is_not_there_does_not_count(tmp_path):
+    one = a_chat(tmp_path)
+    next(m for m in one.talk.messages if m.get("spots"))["spots"] = [{**one.spot, "color": 4}]
+    saved = cases.save(one.session, one.talk)
+    out = scored(cases.folder() / saved["case"], tmp_path, "--check", "islands")
+    assert out["marks"] == {"counting": 0, "all": 1} and out["checks"][0]["marks"] == {"found": 0, "of": 0}
+
+
+def test_a_check_that_paints_stops_the_tool(tmp_path, monkeypatch):
+    one = a_case(tmp_path)
+    idea = an_idea(tmp_path, monkeypatch, "painting_idea", "    session.fill_all(4)\n    return []\n")
+    with pytest.raises(SystemExit) as stop:
+        case.main([str(one.case), "--try", idea])
+    assert str(stop.value) == f"The check {idea} changed the paint."
+
+
+def rewritten(case_file, out, **members):
+    with zipfile.ZipFile(case_file) as old, zipfile.ZipFile(out, "w") as new:
+        for name in old.namelist():
+            new.writestr(name, members.get(name.replace(".", "_"), old.read(name)))
+    return out
+
+
+def test_another_format_is_refused(tmp_path):
+    one = a_case(tmp_path)
+    with zipfile.ZipFile(one.case) as z:
+        told = json.loads(z.read("case.json"))
+    other = rewritten(one.case, tmp_path / "other.zip", case_json=json.dumps({**told, "format": 2}))
+    with pytest.raises(SystemExit) as stop:
+        case.main([str(other)])
+    assert str(stop.value) == "This case was made by another version of PaintPilot."
+
+
+def test_a_history_that_does_not_fit_is_refused(tmp_path):
+    one = a_case(tmp_path)
+    write_project3(tmp_path / "another.3mf", [cube(cells=2)])
+    other = rewritten(one.case, tmp_path / "other.zip", project_3mf=(tmp_path / "another.3mf").read_bytes())
+    with pytest.raises(SystemExit) as stop:
+        case.main([str(other)])
+    assert str(stop.value) == "The history does not fit the project in this case."
+
+
+def a_case_that_lost(tmp_path, number):
+    """A chat of which the message with this id cannot be taken back any more: it has no ``before``."""
+    one = a_chat(tmp_path)  # messages 1 and 3, the spot is in 3
+    flaw_and_repair(one.session, one.talk, "and again")  # message 5
+    next(m for m in one.talk.messages if m["id"] == number)["before"] = None
+    return cases.folder() / cases.save(one.session, one.talk)["case"]
+
+
+LOST = "The history does not fit the project in this case."
+
+
+def test_a_start_without_its_paint_is_refused(tmp_path):
+    case_file = a_case_that_lost(tmp_path, 3)
+    with pytest.raises(SystemExit) as stop:
+        case.main([str(case_file), "--check", "islands"])
+    assert str(stop.value) == LOST
+
+
+def test_an_end_without_its_paint_is_refused(tmp_path):
+    case_file = a_case_that_lost(tmp_path, 5)
+    with pytest.raises(SystemExit) as stop:
+        case.main([str(case_file), "--check", "islands", "--end", "5"])
+    assert str(stop.value) == LOST
+
+
+def test_after_message_without_the_paint_of_the_message_before_is_refused(tmp_path):
+    case_file = a_case_that_lost(tmp_path, 1)
+    for arguments in ([], ["--check", "after_message"]):
+        with pytest.raises(SystemExit) as stop:
+            case.main([str(case_file), *arguments])
+        assert str(stop.value) == LOST
+    assert case.main([str(case_file), "--check", "islands"]) == 0
+
+
+def test_start_and_end_choose_the_range(tmp_path):
+    one = an_open_chat(tmp_path)
+    say(one.talk, "paint it yellow")
+    views = [stroke(one.session, 3, camera) for camera in (FRONT, BACK)]  # two wrong spots, both there from the start
+    one.session.save()
+    for text, camera, view in (("this one", FRONT, views[0]), ("and that one", BACK, views[1])):  # messages 3 and 5
+        say(one.talk, text, [views_of_spots.mark(one.session, camera, 320, 240)])
+        one.session.bucket_fill(view, 320, 240, 2)
+        one.session.save()
+    case_file = cases.folder() / cases.save(one.session, one.talk)["case"]
+    middle = one.session.pick(one.session.see(FRONT), 320, 240)["triangle"]
+    front = float(one.session.mesh.areas[[middle, middle + 1]].sum())
+    whole = scored(case_file, tmp_path, "--check", "islands")
+    assert whole["start"] == 3 and whole["marks"] == {"counting": 2, "all": 2}
+    assert whole["repaired_mm2"] == pytest.approx(2 * front, abs=0.01)
+    first = scored(case_file, tmp_path, "--check", "islands", "--end", "5")
+    assert first["end"] == 5 and first["marks"] == {"counting": 1, "all": 1}
+    assert first["repaired_mm2"] == pytest.approx(front, abs=0.01)
+    later = scored(case_file, tmp_path, "--check", "islands", "--start", "5")
+    assert later["start"] == 5 and later["marks"] == {"counting": 1, "all": 1}
+    assert later["repaired_mm2"] == pytest.approx(front, abs=0.01)
+    for wrong in (["--end", "3"], ["--start", "99"], ["--end", "2"]):
+        with pytest.raises(SystemExit) as stop:
+            case.main([str(case_file), *wrong])
+        assert str(stop.value) == f"There is no such message: {wrong[1]}"
+
+
+def part_half(session, detail="medium"):
+    """A part of a few mm2 with one half in another colour."""
+    labels = session._parts(detail)
+    size = np.bincount(labels, weights=session.mesh.areas)
+    part = int(next(p for p in np.argsort(-size) if p and size[p] <= 40))
+    mine = labels == part
+    x = session.mesh.centers[:, 0]
+    session._commit("all", -1, [session.paint.fill_change(np.ones(len(labels), bool), 1)])
+    session._commit("half", -1, [session.paint.fill_change(mine & (x > np.median(x[mine])), 2)])
+
+
+def test_half_painted_of_the_tool_is_the_tool_of_the_ai(open_mesh):
+    session = open_mesh(scenes.make("medallion")[0])
+    part_half(session)
+    places = case.CHECKS["half_painted"](session)
+    rows = [(d, row) for d in ("medium", "fine") for row in session.half_painted(detail=d, limit=9)["parts"]]
+    assert rows and len(places) == len(rows)
+    for (detail, row), place in zip(rows, places):
+        labels = session._parts(detail)
+        mine = np.flatnonzero((labels == row["part"]) & (case.colours(session) != row["main_color"]))
+        assert np.array_equal(np.sort(place["triangles"]), mine) and place["color"] == row["main_color"]
+        assert len(mine)
+
+
+def test_islands_of_the_tool_are_the_patches(open_mesh):
+    session = open_mesh(scenes.make("medallion")[0])
+    session.fill_all(1)
+    view = session.see(FRONT.__class__(0, 90, tuple(session.mesh.centers.mean(0)), 20, 640, 480))
+    session.brush(view, [(320, 240)], 2, 1.0)
+    found = session.patches(max_area=20.0, limit=1)["found"]
+    places = case.CHECKS["islands"](session)
+    assert found and len(places) == found and all(p["color"] is None for p in places)
+
+
+def test_the_tour_of_the_tool_is_the_tour_of_inspect(open_mesh):
+    session = open_mesh(cube(cells=3))
+    places = case.CHECKS["tour"](session)
+    assert case.count(places) == session.inspect()["stops"] and len(places) == 1 and places[0]["color"] is None

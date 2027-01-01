@@ -62,6 +62,7 @@ uv run pytest -m "not slicer" -n auto   # no PrusaSlicer needed, one worker per 
 uv run pytest                        # also with the PrusaSlicer 3.0 beta, when it is installed
 uv run python tools/check_text.py    # dashes, personal paths, models, secrets
 uv run python tools/check_specs.py   # the specs are complete
+uv run python tools/case.py CASE.zip # scores the checks against a learning case that you saved in the app (D21)
 uv run python tools/smoke.py         # builds the package, installs it apart, starts it and asks it for its page
 ```
 

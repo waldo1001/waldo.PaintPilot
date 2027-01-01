@@ -111,9 +111,10 @@ def write(session: Session, chat=None) -> str | None:
     return str(target)
 
 
-def recall(session: Session, chat=None) -> dict:
-    """Bring back what is known of the project that was just opened."""
-    found = place(session.project.path)
+def recall(session: Session, chat=None, found: Path | None = None) -> dict:
+    """Bring back what is known of the project that was just opened. With ``found`` that zip is read."""
+    if found is None:
+        found = place(session.project.path)
     if not found.exists():
         return {"remembered": False}
     try:

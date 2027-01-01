@@ -356,6 +356,7 @@ async function refresh() {
   const state = await (await fetch(`/api/state?since=${version}`)).json();
   if (state.same) return;
   if (state.chat !== canChat) { canChat = state.chat; $('tabs').querySelector('[data-page=chat]').hidden = !canChat; turnTo(canChat ? 'chat' : 'hand'); }
+  $('learn').hidden = !canChat;
   $('start').hidden = Boolean(state.project);
   document.body.classList.toggle('empty', !state.project);  // before the model is loaded: the stage has its size by then
   if (!state.project) {
@@ -1023,6 +1024,28 @@ $('handShow').onclick = async () => {
   } catch (e) { $('handNote').textContent = 'No connection with PaintPilot'; }
 };
 $('handClose').onclick = closeHand;
+
+// ------------------------------------------------------------ learning cases
+
+async function showCase() {
+  const note = element('span');
+  try {
+    const done = await (await fetch('/api/reveal', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ what: 'case' }) })).json();
+    note.textContent = done.error ? ` ${done.error}` : '';
+  } catch (e) { note.textContent = ' No connection with PaintPilot'; }
+  $('caseSaved').querySelector('span')?.remove();
+  $('caseSaved').append(note);
+}
+
+$('saveCase').onclick = async () => {
+  $('saveCase').disabled = true;
+  $('caseSaved').textContent = 'Saving...';
+  try {
+    const done = await (await fetch('/api/case', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).json();
+    if (done.case) $('caseSaved').replaceChildren(`Saved ${done.case} (${done.mb} MB).`, element('button', { onclick: showCase }, 'Show in folder'));
+    else $('caseSaved').textContent = done.error || '';
+  } catch (e) { $('caseSaved').textContent = 'No connection with PaintPilot'; } finally { $('saveCase').disabled = false; }
+};
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeBrowse(); closeHand(); } });
 async function pickProject(event) {
   const from = event.currentTarget;

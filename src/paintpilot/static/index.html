@@ -64,6 +64,7 @@
   #foot { width:min(460px,100%); display:grid; gap:8px; justify-items:center; } #start #what { background:none; border:0; color:#4b5563; font-size:12px; text-decoration:underline; }
   #message { z-index:4; }
   #log { flex:none; }
+  #learn p { margin:0 0 8px; } #caseSaved { margin-top:8px; overflow-wrap:anywhere; } #caseSaved:empty { display:none; } #caseSaved button { margin-left:6px; }
   button:disabled { opacity:.5; cursor:default; } #out button { flex:1; }
   #sinceRow { position:absolute; right:12px; top:10px; display:flex; gap:8px; align-items:center; background:#20242ae6; padding:6px 8px 6px 11px; border-radius:8px; } #sinceRow select { max-width:240px; }
   #sides { position:absolute; inset:0; pointer-events:none; }
@@ -156,6 +157,9 @@
     <section><h2>My filaments</h2><div class="row" style="flex-wrap:nowrap"><input type="color" id="spoolColor" value="#2F6B3A" aria-label="Filament colour"><input type="text" id="spoolName" placeholder="Prusament Jungle Green" aria-label="Filament name"><button id="addSpool">Add</button></div><div id="spools"></div></section>
     <section><h2>Same look for a kit</h2><div class="row" style="flex-wrap:nowrap"><input type="text" id="lookName" placeholder="Captain" aria-label="Name of the look"><button id="saveLook">Save this look</button></div><div id="looks"></div></section>
     <section id="log"><h2>Operations</h2><ol></ol></section>
+    <section id="learn" hidden><h2>Help PaintPilot learn</h2>
+      <p>Spots that you marked because a check missed them, and the repairs, show what PaintPilot does not find yet. This keeps a copy of the model, the chat and the paint steps on this computer. Nothing is sent anywhere.</p>
+      <button id="saveCase">Save a learning case</button><div id="caseSaved" role="status"></div></section>
   </div>
   <div class="page" id="print" hidden>
     <section id="noPrint"><p>The example has no printer settings. Open a model of your own to print.</p></section>

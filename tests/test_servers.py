@@ -10,9 +10,11 @@ import pytest
 from conftest import cube, write_project3
 from PIL import Image
 from starlette.testclient import TestClient
+from test_cases import Held, a_chat, beside
 
+from paintpilot import cases, example, mcp_server, printers, project3, slicer, web
 from paintpilot import chat as chats
-from paintpilot import example, mcp_server, printers, project3, slicer, web
+from paintpilot.memory import Keeper
 from paintpilot.session import Session
 
 BRIEF_TOOLS = {
@@ -332,3 +334,54 @@ def test_the_ai_can_remove_unused_mixes(tmp_path):
     session.open(write_project3(tmp_path / "a.3mf", [cube(cells=2)]))
     session.define_mix([(1, 1), (2, 1)])
     assert json.loads(call().content[0].text)["removed"] == [6]
+
+
+def test_the_page_saves_a_case(tmp_path):
+    one = a_chat(tmp_path)
+    client = bare(one.session, one.talk)
+    out = client.post("/api/case", json={}).json()
+    assert set(out) == {"case", "mb", "messages", "spots"} and (out["messages"], out["spots"]) == (2, 1)
+    assert (cases.folder() / out["case"]).is_file()
+
+
+def test_a_refused_case_tells_why(tmp_path):
+    one = a_chat(tmp_path)
+    one.session.fill_all(3)
+    answer = bare(one.session, one.talk).post("/api/case", json={})
+    assert answer.status_code == 400 and answer.json() == {"error": "Save first."}
+
+
+def test_a_busy_chat_is_refused_before_the_keeper_is_waited_for(tmp_path):
+    one = a_chat(tmp_path)
+    keeper = Keeper(one.session, one.talk)
+    client = TestClient(web.build(one.session, one.talk, keeper), base_url="http://127.0.0.1:8737")
+    one.talk.busy = True
+    with Held(keeper.busy):
+        ended, out = beside(lambda: client.post("/api/case", json={}).json())
+        assert ended.wait(20), "the button waited for the keeper"
+    assert out[0] == {"error": "Wait until PaintPilot is ready with your message."}
+
+
+def test_show_the_case_in_the_folder(tmp_path, monkeypatch):
+    shown = []
+    monkeypatch.setattr(slicer, "reveal", shown.append)
+    one = a_chat(tmp_path)
+    client = bare(one.session, one.talk)
+    answer = client.post("/api/reveal", json={"what": "case"})
+    assert answer.status_code == 400 and answer.json()["error"] == "No learning case has been saved yet."
+    made = client.post("/api/case", json={}).json()["case"]
+    assert client.post("/api/reveal", json={"what": "case"}).json() == {}
+    assert client.post("/api/reveal", json={"what": "gcode"}).json()["error"] == "No G-code has been made yet."
+    assert client.post("/api/reveal", json={}).json() == {}
+    assert shown == [str(cases.folder() / made), one.session.project.path]
+
+
+def test_no_case_without_a_chat(client):
+    assert client.post("/api/case", json={}).status_code in (404, 405)
+    assert not cases.folder().exists()
+
+
+def test_the_page_has_the_button():
+    index = (web.STATIC / "index.html").read_text(encoding="utf-8")
+    assert 'id="saveCase"' in index and "Save a learning case" in index and "Nothing is sent anywhere." in index
+    assert "/api/case" in (web.STATIC / "app.js").read_text(encoding="utf-8")
