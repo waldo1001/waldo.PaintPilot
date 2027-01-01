@@ -221,6 +221,7 @@ Built on branch `spec/0090-remove-unused-mixes`, 2027-01-01, in two rounds: firs
 
 - `index.html` also has one style rule: without it the new button and *Make a colour test* touched each other.
 - The tests of the session are in `tests/test_tools.py`, as section 7 names it. That file had only tests of `tools/` before.
+- One test is added to those of section 7, `test_a_toolhead_that_another_program_chose_is_seen_when_saving`: saving over a file that another program changed takes its toolhead settings, in both directions. It failed with `named` left out of `_reread`.
 - `test_the_ai_can_remove_unused_mixes` also covers criterion 8 and the text of the step. It asks the server in the same process, not over stdio.
 - The slicer test of the unused mixes works on a copy of the project of the fixture, which other tests use too. The slicer test of the toolhead mix asks `slicer.slice_check`, which is what the tool `slice_check` calls.
 
@@ -233,5 +234,6 @@ Built on branch `spec/0090-remove-unused-mixes`, 2027-01-01, in two rounds: firs
 - Section 4 says of Undo that mixes made since stay. A new mix that took the number of a removed one does not, which is the first limit of section 9.
 - When the colour chosen to paint with by hand was one of the removed mixes, the next stroke says that the colour is not in the palette.
 - In the history, a step that painted with a removed mix has a grey dot.
+- When another program changes a toolhead setting while the project is open and the user presses *Check the print* without opening the file again, the sentence and button in the *Print* tab can stay out of date until the next paint step or save. A press then removes nothing wrongly.
 
 **Not tested:** the request in the chat with the real Claude Code, which is not signed in on the machine of the build. The page in Chrome itself, Safari or Firefox. The real project of section 1. A print. Windows and Linux are left to CI. Times were not measured; another build ran on the same computer.

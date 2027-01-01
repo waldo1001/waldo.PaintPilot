@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import sys
 import tomllib
@@ -426,3 +427,22 @@ def test_a_painted_toolhead_mix_needs_no_reason(tmp_path):
     out = s.remove_unused_mixes()
     assert out["removed"] == [] and "kept_as_toolhead" not in out and "why_kept" not in out
     assert s.toolhead_mixes() == []
+
+
+def test_a_toolhead_that_another_program_chose_is_seen_when_saving(open_mesh):
+    s = open_mesh(cube(cells=3))
+    assert [s.define_mix([(1, 1), (t, 1)])["id"] for t in (2, 3)] == [6, 7]
+    s.save()
+
+    def outside(toolhead):
+        """Another program changes the toolhead of the object, and the paint is saved over the newer file."""
+        with_settings(s.project.path, lambda thing, configuration: thing["object_settings"].update(extruder=toolhead))
+        later = s.stamp + 10_000_000_000  # a file system with coarse times must see a newer file too
+        os.utime(s.project.path, ns=(later, later))
+        s.save(overwrite_newer=True)
+
+    outside(6)
+    out = s.remove_unused_mixes()
+    assert out["removed"] == [7] and out["kept_as_toolhead"] == [6]
+    outside(1)
+    assert s.toolhead_mixes() == [] and s.remove_unused_mixes()["removed"] == [6]
