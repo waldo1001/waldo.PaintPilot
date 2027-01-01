@@ -4,7 +4,7 @@ For users. The newest version is on top; the release page shows the same text.
 
 ## Unreleased
 
-- Colour mixes that nothing is painted with can be removed: ask in the chat, or use *Remove unused mixes* in the Print tab. Undo brings them back.
+- Colour mixes that nothing uses can be removed: ask in the chat, or use *Remove unused mixes* in the Print tab. Undo brings them back. A mix that is the toolhead of an object, a part or a print setting stays.
 - *Save a learning case*, in the tab *By hand, colours*: when you marked spots that a check missed, this keeps a copy of the model, the chat and the paint steps on your computer, to measure the checks against. Nothing is sent anywhere.
 - A check of the whole model also looks at colour borders in places that are hard to reach, such as behind a belt. It takes longer. *Looked at N% up close* is now the share of all surface that can be seen, so it is lower than before and rarely reaches 100.
 - When the AI checks the print, it never writes over a file, and it no longer moves a model with colour changes down to the bed, where the colours would change at the wrong places.

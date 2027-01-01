@@ -121,7 +121,7 @@ browser with a chat next to it. You can open an STL, an OBJ or a PrusaSlicer 3.0
 
 The *Print* tab looks ahead: time, filament and tool changes, and how much of it goes into the wipe tower; painted details that are too
 narrow for the nozzle, to remove or to widen; and a small colour test with one block per mix, because the screen only predicts a mix.
-It also says when a large area is in a mix, and *Remove unused mixes* takes the mixes that nothing is painted with out of the list (you can also ask in the chat).
+It also says when a large area is in a mix, and *Remove unused mixes* takes the mixes that nothing uses out of the list (you can also ask in the chat).
 
 The chat can only use the paint tools, not other files or programs. Pictures of the model go to Claude.
 

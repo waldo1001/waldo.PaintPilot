@@ -253,6 +253,8 @@ def build(session: Session, chat=None, keeper=None, asked: str | None = None) ->
                                for v in session.open_variations()],
                 "unsaved": session.unsaved(),
                 "stats": session.stats()["colors"],
+                "unused_mixes": session.unused_mixes(),
+                "toolhead_mixes": session.toolhead_mixes(),
                 "camera": None if last is None else {
                     "azimuth": last.azimuth, "elevation": last.elevation, "target": last.target,
                     "scale": last.scale, "width": last.width, "height": last.height,

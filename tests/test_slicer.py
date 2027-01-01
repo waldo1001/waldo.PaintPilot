@@ -3,6 +3,7 @@
 Skipped when the slicer is absent. Deselect with ``-m "not slicer"``.
 """
 
+import json
 import re
 import shutil
 import zipfile
@@ -63,6 +64,27 @@ def test_the_slicer_keeps_a_project_without_the_unused_mixes(painted, tmp_path):
     saved, theirs = project3.read(session.project.path), project3.read(again)
     assert theirs.parts[0].paint == saved.parts[0].paint and len(saved.parts[0].paint) > 20
     assert [m["id"] for m in theirs.mixes] == [mix]
+
+
+def test_the_slicer_accepts_what_is_left(tmp_path):
+    session = Session()
+    session.create(write_stl(tmp_path / "cube.stl", *cube(cells=3)), str(tmp_path / "cube.3mf"), printer=slicer.XL5)
+    mix = session.define_mix([(2, 0.5), (4, 0.5)])["id"]
+    session.save()
+    path = session.project.path
+    with zipfile.ZipFile(path) as z:
+        entries = {name: z.read(name) for name in z.namelist()}
+    told = json.loads(entries[project3.PROJECT])
+    told["objects"][0].setdefault("object_settings", {})["extruder"] = mix
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in entries.items():
+            z.writestr(name, json.dumps(told) if name == project3.PROJECT else data)
+    again = Session()
+    again.open(path)
+    spare = again.define_mix([(1, 0.5), (3, 0.5)])["id"]
+    assert again.remove_unused_mixes()["removed"] == [spare]
+    again.save()
+    assert set(slicer.slice_check(again.project.path)["tool_changes"]) == {2, 4}
 
 
 def outer_walls(path):

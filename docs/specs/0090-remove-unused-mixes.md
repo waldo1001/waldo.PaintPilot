@@ -1,7 +1,7 @@
 ---
 issue: 90
 title: Colour mixes that nothing uses can be removed
-status: approved
+status: built
 approved: 2027-01-01, by waldo in the chat with Claude, who asked "Do you approve the changed spec 0090 as written?": "Yes, approve 0090". The first text was approved the same day, to "Do you approve specs 0085, 0086, 0087 and 0090 as written?": "yes, approve all four and open the pull request"
 depends: []
 ---
@@ -214,3 +214,24 @@ Proposed by Claude, approved with the spec:
 None.
 
 ## 11. Built
+
+Built on branch `spec/0090-remove-unused-mixes`, 2027-01-01, in two rounds: first to the first text of this spec (commit 455dc4b), then to the text above.
+
+**What was built**, as in section 5: `Palette.remove_mixes`; `_named` and `Project.named` in `project3.py`; `Session.unused_mixes`, `Session.toolhead_mixes` and `Session.remove_unused_mixes`, with `named` taken over by `_reread`; the tool with its description and its line in `INSTRUCTIONS`; the step `Tidying the colours`; the op of the page and the two new fields of its state; and `showUnused` with `<div id="unusedMixes">` in the *Print* tab. `CHANGELOG.md`, one sentence in `README.md`, and a row and the three known limits in `docs/TESTED.md` are changed.
+
+- `index.html` also has one style rule: without it the new button and *Make a colour test* touched each other.
+- The tests of the session are in `tests/test_tools.py`, as section 7 names it. That file had only tests of `tools/` before.
+- `test_the_ai_can_remove_unused_mixes` also covers criterion 8 and the text of the step. It asks the server in the same process, not over stdio.
+- The slicer test of the unused mixes works on a copy of the project of the fixture, which other tests use too. The slicer test of the toolhead mix asks `slicer.slice_check`, which is what the tool `slice_check` calls.
+
+**Measured.** Both named mutations were applied. With `unused_mixes` on whole triangles only, `test_a_mix_on_a_split_triangle_stays` failed, and four other tests in the same file: a band of height splits triangles too. With `_named` without `_own_settings`, the object (both keys), part, modifier and height range cases of `test_a_mix_that_is_a_toolhead_stays` failed, and also `test_the_slicer_accepts_what_is_left`. The slicer tests passed with PrusaSlicer 3.0.0-beta1.
+
+**Smoke**, section 8, in Playwright's headless Chromium, 1280 and 800 pixels wide, Claude Code as a stand-in. With three mixes: the sentence and the button showed, a press took them away and left one circle of a mix, Undo brought back three circles and the sentence. With a fourth mix as the toolhead of the object: both sentences showed, and after a press two circles and the second sentence stayed, without the button. No errors in the page; the console had only warnings of the graphics driver about speed. The shader error that one of the runs of the first round had did not come back in the four of this round.
+
+**Known**, besides the limits of section 9:
+
+- Section 4 says of Undo that mixes made since stay. A new mix that took the number of a removed one does not, which is the first limit of section 9.
+- When the colour chosen to paint with by hand was one of the removed mixes, the next stroke says that the colour is not in the palette.
+- In the history, a step that painted with a removed mix has a grey dot.
+
+**Not tested:** the request in the chat with the real Claude Code, which is not signed in on the machine of the build. The page in Chrome itself, Safari or Firefox. The real project of section 1. A print. Windows and Linux are left to CI. Times were not measured; another build ran on the same computer.

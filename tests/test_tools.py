@@ -374,3 +374,55 @@ def test_the_tour_of_the_tool_is_the_tour_of_inspect(open_mesh):
     session = open_mesh(cube(cells=3))
     places = case.CHECKS["tour"](session)
     assert case.count(places) == session.inspect()["stops"] and len(places) == 1 and places[0]["color"] is None
+
+
+def with_settings(path, change):
+    """Write what ``change`` does to the settings into the project file, as PrusaSlicer would have saved it."""
+    with zipfile.ZipFile(path) as z:
+        entries = {name: z.read(name) for name in z.namelist()}
+    told = json.loads(entries[project3.PROJECT])
+    change(told["objects"][0], told["config_containers"][0]["configuration"])
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in entries.items():
+            z.writestr(name, json.dumps(told) if name == project3.PROJECT else data)
+    return path
+
+
+def toolhead_project(tmp_path, change):
+    s = Session()
+    s.open(with_settings(write_project3(tmp_path / "a.3mf", [cube(cells=3)]), change))
+    return s
+
+
+TOOLHEAD_PLACES = {
+    "object extruder": lambda thing, configuration: thing["object_settings"].update(extruder=6),
+    "object perimeters": lambda thing, configuration: thing["object_settings"].update(perimeter_extruder=6),
+    "part": lambda thing, configuration: thing["volumes"][0].update(volume_settings={"extruder": 6}),
+    "modifier": lambda thing, configuration: thing["volumes"].append({"id": 99, "type": "ParameterModifier", "volume_settings": {"extruder": 6}}),
+    "height range": lambda thing, configuration: thing.update(ranges=[{"configuration": {"extruder": 6}}]),
+    "print settings": lambda thing, configuration: configuration["print_settings"].update(perimeter_extruder=6),
+    "print mode": lambda thing, configuration: configuration.update(macro_overrides={"draft": {"overrides": {"perimeter_extruder": 6}}}),
+}
+
+
+@pytest.mark.parametrize("place", TOOLHEAD_PLACES)
+def test_a_mix_that_is_a_toolhead_stays(tmp_path, place):
+    s = toolhead_project(tmp_path, TOOLHEAD_PLACES[place])
+    assert [s.define_mix([(1, 1), (t, 1)])["id"] for t in (2, 3)] == [6, 7]
+    assert s.project.named == [6]
+    out = s.remove_unused_mixes()
+    assert out["removed"] == [7] and out["left"] == 1
+    assert out["kept_as_toolhead"] == [6] and "the user first chooses another toolhead there" in out["why_kept"]
+    before = s.operations, len(s.done), s.version
+    again = s.remove_unused_mixes()
+    assert again["removed"] == [] and again["kept_as_toolhead"] == [6] and "why_kept" in again
+    assert (s.operations, len(s.done), s.version) == before
+
+
+def test_a_painted_toolhead_mix_needs_no_reason(tmp_path):
+    s = toolhead_project(tmp_path, TOOLHEAD_PLACES["object extruder"])
+    s.define_mix([(1, 1), (2, 1)])
+    s.fill_all(6)
+    out = s.remove_unused_mixes()
+    assert out["removed"] == [] and "kept_as_toolhead" not in out and "why_kept" not in out
+    assert s.toolhead_mixes() == []

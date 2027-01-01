@@ -314,9 +314,20 @@ def test_the_page_removes_unused_mixes(client):
     session = client.session
     first, second = (session.define_mix([(1, 1), (t, 1)])["id"] for t in (2, 3))
     session.fill_all(second)
+    assert client.get("/api/state").json()["unused_mixes"] == [first]
     out = client.post("/api/op", json={"op": "remove_unused_mixes"}).json()
     assert out["removed"] == [first] and out["left"] == 1
-    assert [e["id"] for e in client.get("/api/state").json()["palette"] if "components" in e] == [second]
+    state = client.get("/api/state").json()
+    assert [e["id"] for e in state["palette"] if "components" in e] == [second]
+    assert state["unused_mixes"] == []
+
+
+def test_the_page_hears_which_mixes_are_toolheads(client):
+    session = client.session
+    named, other = (session.define_mix([(1, 1), (t, 1)])["id"] for t in (2, 3))
+    session.project.named = [named]
+    state = client.get("/api/state").json()
+    assert state["toolhead_mixes"] == [named] and state["unused_mixes"] == [other]
 
 
 def test_the_ai_can_remove_unused_mixes(tmp_path):
