@@ -58,7 +58,7 @@ On `origin/main` 18ff823, 2027-01-01.
 | The tab *By hand, colours* is `<div class="page" id="hand">`. The page knows whether there is a chat: `state.chat` | `static/index.html`; `static/app.js` line 348 |
 | `half_painted` and `odd_parts` give rows with a `part` number and take `limit` and `skip`; the labels come from `_parts(detail)` | `parttools.py` |
 | `Session.patches` finds one-colour areas with `smooth.patches` and shows at most 9; it has no `skip` yet (0087 adds it) | `session.py` |
-| `tour.plan(mesh, width)` gives the close-ups and per triangle the first close-up that shows it, -1 for none. `inspect` takes `max(largest / 5, 12.0)` mm as the width when none is given, `largest` being the longest side of the model | `tour.py`; `inspect` in `parttools.py` |
+| `inspect` keeps its tour in `session.tour` as `(width, stops, first)`, `first` being per triangle the first close-up that shows it, -1 for none, and the close-ups it has shown in `session.toured`. Its answer has `stops` and `left`. `begin_tour()` starts the count again. 0085 adds close-ups to the same `stops` and fills the same `first` | `inspect`, `begin_tour` and `looked_at` in `parttools.py`; section 5 of 0085 |
 | The check after a message is `leftovers.find(session, states, leaves)` on the paint of before the message; a `Place` has `roots` (triangles) and `beside` (the colour it probably should have) | `check` in `aftercare.py`; `leftovers.py` |
 | `tools/score.py` exists and measures something else: the parts against paint by hand | `tools/score.py` |
 | The tests get their own data folder: `library.FOLDER` and `memory.FOLDER` are set to a temporary one | `quiet` in `tests/conftest.py` |
@@ -73,6 +73,7 @@ On `origin/main` 18ff823, 2027-01-01.
 | `half_painted` and `patches` on the session that was put back, against a session that opened the copy from before | The same: 100 parts with 115.6 mm2, and 116 areas |
 | `as_it_was` for the message before, then `leftovers.find` | Works; 112 s on this model, most of it finding the parts |
 | The copy of the project after all this | Unchanged |
+| `begin_tour()`, then `inspect()` until `left` is 0, on the copy from before | 14 calls, 122 close-ups, 91 s. The triangles whose number in `session.tour[2]` is in `session.toured` are 1,706,554 of 1,931,064 |
 
 For this try `memory.place` was replaced by hand; the contract gives `recall` an argument for it. The button and `tools/case.py` themselves do not exist yet, so they were not tried.
 
@@ -178,12 +179,12 @@ Before the table it prints one line each: the name and the number of triangles o
 | `half_painted` | For detail `medium` and then `fine`: every row of `session.half_painted(detail=..., limit=9, skip=...)`, with `skip` going up by 9 until it reaches `found`. A place is the triangles of that `part` (labels from `session._parts(detail)`) whose colour is not `main_color`; its colour is `main_color` |
 | `odd_parts` | The same way through `session.odd_parts(detail="medium", ...)`. A place is all triangles of `part`; its colour is `other_color` |
 | `islands` | Every one-colour area of 0.05 to 20 mm2, found with `smooth.patches` as `Session.patches` does, without its limit of 9 and without the streaked ones. A place is the triangles of the area, a split triangle counted by its root; no colour. It says what `find_patches` could list, not what it shows in one call |
-| `tour` | `tour.plan(session.mesh, max(largest / 5, 12.0))`. One place: every triangle that a close-up shows; no colour. `places` is the number of close-ups |
+| `tour` | `session.begin_tour()`, then `session.inspect()` again and again until its `left` is 0. One place: every triangle whose number in `session.tour[2]` (the first close-up that shows it) is in `session.toured`; no colour. `places` is `stops` of the last answer. So it is the tour that the AI gets, with whatever close-ups `inspect` makes |
 | `after_message` | `leftovers.find(session, *session.as_it_was(**before)[:2])` with the `before` of the message of the user before the start. A place is `roots`, its colour `beside`. When the start is the first message: no places |
 
 `--try MODULE:FUNCTION` imports the module (the current folder is on the path) and scores that function under the name `MODULE:FUNCTION`.
 
-When 0085, 0086 or 0087 is built after this, its coder keeps these five in step with the tool they measure; the tests of section 7 fail when they are not.
+These five go through the tools themselves, so they hold whether 0085, 0086 and 0087 are built before this or after it: the extra close-ups of 0085 are in `stops` and in `session.tour[2]`, the rows for a hidden side of 0086 have `part` and `main_color` like the others, and the `skip` of 0087 is not used by `islands`. Whoever builds one of those three after this runs the tests of section 7; they fail when a baseline no longer follows its tool.
 
 ### `docs/DECISIONS.md`
 
@@ -278,6 +279,7 @@ Chosen by Claude, because they follow from the code and not from a wish:
 - A mark within 0.3 mm of a listed triangle counts: a mark is a click, and on the bust the nearest other colour was 0.03 to 0.33 mm from 14 of 16 marks (0088, section 4).
 - The tool is `tools/case.py`, because `tools/score.py` is taken.
 - `islands` measures what `find_patches` could list and not its first nine, so that the limit of one call does not hide what the tool knows.
+- The baseline `tour` goes through `inspect` and not through `tour.plan`. Changed after the approval, on 2027-01-01, when the maintainer said that 0085 is built first and asked to have that in this spec: with `tour.plan` the test against `inspect` would fail once 0085 adds its close-ups. Nothing else of the contract changed.
 
 Not tried: the button, the route and `tools/case.py` themselves. What was tried is in section 4: the history of a copy of a real project can be recalled from another place, the paint can be put back to a message, and the checks then give what they give on the copy from before.
 
