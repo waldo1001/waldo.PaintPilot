@@ -113,6 +113,7 @@ class Session(PartTools, Aftercare):
             self.toured: set[int] = set()
             self.close_ups = 0  # how many inspect has shown since the model was opened; it never goes down
             self.shown_at = None
+            self.rows_shown: dict[str, set] = {}  # tool: the rows of its list that were shown, for go_on
             self.banded = np.zeros(len(mesh.triangles), np.bool_)  # has several colours on purpose
             self.region_sets: dict[tuple[str, float], list[int]] = {}
             self.done: list[Operation] = []
@@ -1128,14 +1129,30 @@ class Session(PartTools, Aftercare):
             result["parts"] = int(win.sum())
             return result
 
-    def patches(self, color=None, max_area=20.0, min_area=0.05, limit=9, skip=0) -> dict:
+    def _next_rows(self, tool: str, keys: list[tuple], limit: int, go_on: bool) -> tuple[list[int], int, int]:
+        """Which rows of a list to show now. ``keys`` names every row of the whole list, in its order. Without ``go_on``
+        what was shown is forgotten. Gives the places of the first ``limit`` rows that were not shown, how many such
+        rows are left after those, and how many rows were shown before."""
+        if not go_on:
+            self.rows_shown[tool] = set()
+        shown = self.rows_shown.setdefault(tool, set())
+        times: dict[tuple, int] = {}
+        entries = []
+        for key in keys:  # equal keys are told apart by how many of them came before
+            entries.append((key, times.get(key, 0)))
+            times[key] = entries[-1][1] + 1
+        fresh = [i for i, entry in enumerate(entries) if entry not in shown]
+        places, before = fresh[:limit], len(shown)
+        shown.update(entries[i] for i in places)
+        return places, len(fresh) - len(places), before
+
+    def patches(self, color=None, max_area=20.0, min_area=0.05, limit=9, go_on=False) -> dict:
         """Small one-colour areas, largest first, each with a view that looks straight at it."""
         with self.lock:
             self._need_project()
             if color is not None:
                 self._color(color)
             limit = min(max(int(limit), 1), FRAMES_KEPT)
-            skip = max(int(skip), 0)
             leaves = self.paint.leaves()
             n = len(self.mesh.triangles)
             label, count, pairs = smooth.patches(
@@ -1156,20 +1173,24 @@ class Session(PartTools, Aftercare):
                 wanted &= state == color
             found = np.flatnonzero(wanted)
             found = found[np.argsort(-size[found], kind="stable")]
+            lowest = np.full(count, n)
+            np.minimum.at(lowest, label, root)
+            keys = [(int(state[k]), round(float(size[k]), 2), int(lowest[k])) for k in found]
+            places, left, before = self._next_rows("patches", keys, limit, go_on)
             rows, pictures = [], []
-            for k in found[skip : skip + limit]:
+            for k in found[places]:
                 mine = np.flatnonzero(label == k)
                 facing = (self.mesh.normals[root[mine]] * areas[mine, None]).sum(0)
                 view, x, y, seen = self._aim(centers[mine], areas[mine], facing, root[mine])
                 around, times = np.unique(pairs[pairs[:, 0] == k, 1], return_counts=True)
                 rows.append({
-                    "patch": skip + len(rows) + 1, "color": int(state[k]), "area_mm2": round(float(size[k]), 2),
+                    "patch": before + len(rows) + 1, "color": int(state[k]), "area_mm2": round(float(size[k]), 2),
                     "mostly_next_to": int(around[np.argmax(times)]) if len(around) else None,
                     "view": view, "x": round(x), "y": round(y), "visible": seen,
                 })
                 small = views.draw_marks(self.picture(view, grid=False), [(x, y, str(rows[-1]["patch"]))])
                 pictures.append(small.resize((400, 400)))
-            out = {"found": len(found), "skipped": skip, "total_mm2": round(float(size[found].sum()), 2), "patches": rows}
+            out = {"found": len(found), "left": left, "total_mm2": round(float(size[found].sum()), 2), "patches": rows}
             if pictures:
                 out["image"] = _sheet(pictures)
             return out

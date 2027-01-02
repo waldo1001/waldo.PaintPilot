@@ -152,7 +152,7 @@ The first time PaintPilot overwrites a project it keeps the old file next to it 
 Close the project in PrusaSlicer, or reload it there, after PaintPilot has saved it.
 
 When the painting is done, ask Claude to finish it: `find_half_painted` shows parts with a wrong side, `find_patches`
-shows missed spots, and with skip it goes through all of them, and `smooth_edges` turns jagged borders into even lines.
+shows missed spots, page by page until it saw all of them, and `smooth_edges` turns jagged borders into even lines.
 Lines narrower than about 0.5 mm can vanish with `smooth_edges`; ask for a smaller radius to keep them.
 
 PaintPilot finds the parts of a model itself: beads, straps, teeth, feathers. It paints them all the way round, so

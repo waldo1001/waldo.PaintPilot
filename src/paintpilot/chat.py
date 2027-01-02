@@ -349,6 +349,8 @@ class Chat:
                         self.session.begin_tour()  # what was looked at for an earlier message does not count
                     self.session.in_message = True
                     process = self.agent.start(content, self.tools_at, self.model, self.conversation)
+                    if not going_on:
+                        self.session.rows_shown = {}  # the lists of a check start at their first row again
                 except Exception:
                     self.session.toured, self.session.shown_at = kept
                     self.session.in_message = False

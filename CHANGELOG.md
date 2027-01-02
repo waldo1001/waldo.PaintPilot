@@ -4,6 +4,7 @@ For users. The newest version is on top; the release page shows the same text.
 
 ## Unreleased
 
+- In a check of the whole model the AI no longer jumps over spots when it repairs something between two pages of a list.
 - A Detailed job no longer stops too early when the AI starts its close-ups late or makes them narrower. When it does stop with close-ups left, the page says so and offers *Finish in detail*.
 - PaintPilot also works with **PrusaSlicer 2.9**, the stable version. Open a project that 2.9 saved, or open an STL and choose *PrusaSlicer 2.9* in the printer window. You paint with the loaded filaments; colour mixes and colour changes during the print need 3.0. On a Mac PaintPilot finds 2.9 by itself; on Windows and Linux set `PAINTPILOT_SLICER2`, and making a project from an STL only works on a Mac for now.
 - A check of the whole model also goes through loose areas of 5 to 150 mm2, which were too large for the clean-up and too small to stand out.

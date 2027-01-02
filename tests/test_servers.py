@@ -296,6 +296,20 @@ def test_the_check_goes_through_loose_areas():
     step = mcp_server.INSTRUCTIONS.split("6. Check, repair, check again.")[1].split("7. save_project")[0]
     assert "find_patches with min_area_mm2 5 and max_area_mm2 150" in step.split("f. inspect")[0]
     assert "f. inspect" in step
+    told = " ".join(step.split("f. inspect")[0].split())
+    assert ("Repair twelve at a time with one fill_parts call, then call it again with go_on, until left is 0; then once more "
+            "with detail fine, the first time without go_on.") in told
+    assert ('find_odd_parts: go through all with go_on, until left is 0. First come those with reason "runs on into", '
+            "then the lookalikes.") in told
+    assert "Go through all of them with go_on, twelve at a time, until left is 0." in told
+    assert "skip" not in told
+
+
+def test_the_lists_go_on_without_a_number():
+    tools = {t.name: t.input_schema["properties"] for t in anyio.run(mcp_server.build(Session()).list_tools)}
+    for name in ("find_half_painted", "find_odd_parts", "find_patches"):
+        assert "go_on" in tools[name]
+    assert not [name for name, arguments in tools.items() if "skip" in arguments]
 
 
 def test_find_patches_refuses_a_smallest_above_the_largest(tmp_path):

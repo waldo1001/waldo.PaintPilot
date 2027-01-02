@@ -397,7 +397,7 @@ class PartTools:
                 mask[beside[beside >= 0]] = True
         return mask
 
-    def half_painted(self, detail="medium", max_area=80.0, min_wrong=0.2, limit=9, skip=0) -> dict:
+    def half_painted(self, detail="medium", max_area=80.0, min_wrong=0.2, limit=9, go_on=False) -> dict:
         """Parts with more than one colour, worst first, each with a view at the colour that is in the minority.
         Also parts with another colour on a side that is hard to see, by area alone (``hidden_side``)."""
         from .session import FRAMES_KEPT, _sheet
@@ -426,8 +426,10 @@ class PartTools:
             found = found[np.argsort(-wrong[found], kind="stable")]
             center = np.concatenate([self.mesh.centers, leaves.corners.reshape(-1, 3, 3).mean(1)])
             odd = np.flatnonzero((state >= 0) & (state != main[labels[root]]))
+            keys = [(detail, int(part)) for part in found]
+            places, left, _ = self._next_rows("half_painted", keys, min(limit, FRAMES_KEPT), go_on)
             rows, pictures = [], []
-            for part in found[skip : skip + min(limit, FRAMES_KEPT)].tolist():
+            for part in found[places].tolist():
                 mine = odd[labels[root[odd]] == part]
                 held = np.bincount(state[mine], weights=area[mine])
                 facing = (self.mesh.normals[root[mine]] * area[mine, None]).sum(0)
@@ -451,12 +453,12 @@ class PartTools:
                 pixels[line] = (255, 0, 255)
                 small = Image.fromarray(pixels).resize((400, 400), Image.Resampling.LANCZOS)
                 pictures.append(views.draw_numbers(small, [(50, 16, f"part {part}")]))
-            out = {"detail": detail, "found": len(found), "wrong_mm2": round(float(wrong[found].sum()), 1), "parts": rows}
+            out = {"detail": detail, "found": len(found), "left": left, "wrong_mm2": round(float(wrong[found].sum()), 1), "parts": rows}
             if pictures:
                 out["image"] = _sheet(pictures)
             return out
 
-    def odd_parts(self, detail="medium", limit=9, skip=0) -> dict:
+    def odd_parts(self, detail="medium", limit=9, go_on=False) -> dict:
         """Parts whose colour does not fit: the part they run on into, or most of their lookalikes near by, differs."""
         from .session import FRAMES_KEPT, _sheet
 
@@ -477,8 +479,10 @@ class PartTools:
                 if part not in told:
                     rows.append((float(size[part]), part, other, "looks like"))
             rows.sort(key=lambda r: (r[3] != "runs on into", -r[0]))  # the surest reason first
+            keys = [(detail, int(part), int(other), why) for _, part, other, why in rows]
+            places, left, _ = self._next_rows("odd_parts", keys, min(limit, FRAMES_KEPT), go_on)
             out, pictures = [], []
-            for _, part, other, why in rows[skip : skip + min(limit, FRAMES_KEPT)]:
+            for _, part, other, why in (rows[i] for i in places):
                 mine = np.flatnonzero(labels == part)
                 facing = (self.mesh.normals[mine] * self.mesh.areas[mine, None]).sum(0)
                 view, x, y, seen = self._aim(self.mesh.centers[mine], self.mesh.areas[mine], facing, mine)
@@ -493,7 +497,7 @@ class PartTools:
                     "other": int(other), "other_color": int(main[other]), "view": view, "x": round(x), "y": round(y),
                     "visible": seen,
                 })
-            result = {"detail": detail, "found": len(rows), "parts": out}
+            result = {"detail": detail, "found": len(rows), "left": left, "parts": out}
             if pictures:
                 result["image"] = _sheet(pictures)
             return result

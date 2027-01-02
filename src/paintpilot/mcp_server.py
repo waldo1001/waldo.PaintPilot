@@ -63,14 +63,16 @@ Working order:
    only_over limits a tool to certain colours, for example [0] to touch only unpainted surface.
 6. Check, repair, check again. This is half of the work, take the calls it needs:
    a. finish_unpainted gives the last bits in grooves a colour.
-   b. find_half_painted lists parts with a wrong side or back. Repair twelve at a time with one fill_parts call and go
-      on until only wanted ones are left; then once more with detail fine. A row with hidden_side has the other colour on
-      a side that is hard to see: give the part one colour, unless that side belongs to another thing, such as the back of
-      an eyelet behind a belt.
+   b. find_half_painted lists parts with a wrong side or back. Repair twelve at a time with one fill_parts call, then
+      call it again with go_on, until left is 0; then once more with detail fine, the first time without go_on. A row
+      with hidden_side has the other colour on a side that is hard to see: give the part one colour, unless that side
+      belongs to another thing, such as the back of an eyelet behind a belt.
    c. snap_to_parts, clean_up without a colour with max_area_mm2 5, then smooth_edges, once each.
-   d. find_odd_parts: go through all with reason "runs on into", then the lookalikes.
+   d. find_odd_parts: go through all with go_on, until left is 0. First come those with reason "runs on into", then the
+      lookalikes.
    e. find_patches with min_area_mm2 5 and max_area_mm2 150: loose areas that are too large for clean_up. Go through all
-      of them with skip, twelve at a time. Most are wanted details, such as buttons; repaint the ones that are a mistake.
+      of them with go_on, twelve at a time, until left is 0. Most are wanted details, such as buttons; repaint the ones
+      that are a mistake.
    f. inspect, again and again until left is 0. Look at every close-up for: a rope, strap or edge that changes colour
       half way, spots in gaps and behind other parts, colour of one object on the side of the next, ragged borders,
       sides and backs that were missed. Repair what you find on a sheet before you ask for the next one: show_parts on
@@ -533,7 +535,7 @@ def build(session: Session) -> MCPServer:
     @tool
     def find_half_painted(
         detail: Detail = "medium", limit: Annotated[int, Field(ge=1, le=12)] = 12,
-        skip: Annotated[int, Field(ge=0, description="Go on after this many, for the ones you looked at and want to keep")] = 0,
+        go_on: Annotated[bool, Field(description="Only rows that were not shown since the last call without go_on")] = False,
         max_part_mm2: Annotated[float, Field(gt=0)] = 80.0,
     ) -> list:
         """Check your work: parts that have more than one colour, worst first. Each picture looks straight at the odd
@@ -542,19 +544,19 @@ def build(session: Session) -> MCPServer:
         with the same kind of part next to it. Parts painted with band_parts are left out. hidden_side: the other colour is on a
         side that is hard to see, such as the back of a belt, or the part is a large one with two colours. by_area_percent
         is the share of the main colour when every side counts the same. visible false means that even the best direction
-        shows little of it."""
-        return answer(session.half_painted(detail, max_part_mm2, limit=limit, skip=skip))
+        shows little of it. Call it again with go_on until left is 0."""
+        return answer(session.half_painted(detail, max_part_mm2, limit=limit, go_on=go_on))
 
     @tool
     def find_odd_parts(
         detail: Detail = "medium", limit: Annotated[int, Field(ge=1, le=12)] = 12,
-        skip: Annotated[int, Field(ge=0, description="Go on after this many")] = 0,
+        go_on: Annotated[bool, Field(description="Only rows that were not shown since the last call without go_on")] = False,
     ) -> list:
         """Check your work: parts (magenta) whose colour does not fit with another part (cyan). "runs on into": the
         surface continues at the other side of something, such as a rope under a ring, so it is nearly always one
         object and needs one colour. "looks like": most of its lookalikes near by have the other colour, such as one bead in
-        a row; a pattern can be meant. Repair with fill_parts and the same detail."""
-        return answer(session.odd_parts(detail, limit, skip))
+        a row; a pattern can be meant. Repair with fill_parts and the same detail. Call it again with go_on until left is 0."""
+        return answer(session.odd_parts(detail, limit, go_on))
 
     @tool
     def inspect(
@@ -572,13 +574,13 @@ def build(session: Session) -> MCPServer:
     def find_patches(
         color: Annotated[int | None, Field(description="Only patches of this colour; 0 finds unpainted spots")] = None,
         max_area_mm2: Annotated[float, Field(gt=0)] = 20.0, limit: Annotated[int, Field(ge=1, le=12)] = 9,
-        skip: Annotated[int, Field(ge=0, description="Go on after this many")] = 0,
+        go_on: Annotated[bool, Field(description="Only rows that were not shown since the last call without go_on")] = False,
         min_area_mm2: Annotated[float, Field(gt=0)] = 0.05,
     ) -> list:
-        """Find separate areas of one colour between two sizes, largest first, such as spots that were missed behind a rim. Each comes with a view that looks at it and its pixel there, ready for bucket_fill, lasso or brush. Wanted details show up too: look at the pictures and repair only the mistakes. found is how many there are: go on with skip. visible false means that little of it can be seen."""
+        """Find separate areas of one colour between two sizes, largest first, such as spots that were missed behind a rim. Each comes with a view that looks at it and its pixel there, ready for bucket_fill, lasso or brush. Wanted details show up too: look at the pictures and repair only the mistakes. Call it again with go_on until left is 0. visible false means that little of it can be seen."""
         if min_area_mm2 > max_area_mm2:
             raise PaintError("min_area_mm2 must be below max_area_mm2")
-        return answer(session.patches(color, max_area_mm2, min_area_mm2, limit=limit, skip=skip))
+        return answer(session.patches(color, max_area_mm2, min_area_mm2, limit=limit, go_on=go_on))
 
     @tool
     def undo(steps: Annotated[int, Field(ge=1)] = 1) -> str:

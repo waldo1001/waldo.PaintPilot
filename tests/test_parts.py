@@ -5,6 +5,7 @@ from conftest import cube
 from skimage.measure import marching_cubes
 
 from paintpilot import tour
+from paintpilot.links import continuations
 from paintpilot.session import PaintError
 
 
@@ -309,7 +310,73 @@ def test_a_hidden_back_in_another_colour_is_listed(strap):
     size = s.mesh.areas[labels == part].sum()
     assert out["found"] == 1 and out["wrong_mm2"] == pytest.approx(s.mesh.areas[under[labels[under] == part]].sum(), abs=0.2)
     assert size <= 400
-    assert s.half_painted(skip=1)["parts"] == [] and s.half_painted(skip=1)["found"] == 1
+    on = s.half_painted(go_on=True)
+    assert on["parts"] == [] and on["found"] == 1 and on["left"] == 0
+
+
+@pytest.fixture
+def medallion(open_mesh):
+    session = open_mesh(scenes.make("medallion")[0])
+    session.fill_all(1)
+    return session
+
+
+def to_the_end(call, first):
+    """The rows of ``first`` and of every page after it."""
+    rows, out = list(first["parts"]), first
+    while out["left"]:
+        out = call(go_on=True)
+        assert out["parts"]
+        rows += out["parts"]
+    return rows
+
+
+def paint_triangles(session, mask, color):
+    session._commit("odd", color, [session.paint.fill_change(mask, color)])
+
+
+def test_half_painted_goes_on_after_a_repair(medallion):
+    s = medallion
+    labels = s._parts("fine")
+    x, mask = s.mesh.centers[:, 0], np.zeros(len(labels), bool)
+    for part in range(1, labels.max() + 1):
+        mine = labels == part
+        if s.mesh.areas[mine].sum() > 3:
+            mask |= mine & (x > np.quantile(x[mine], 0.6))
+    paint_triangles(s, mask, 2)
+
+    def call(**more):
+        return s.half_painted("fine", 1e9, limit=12, **more)
+
+    first = call()
+    s.fill_parts({r["part"]: 1 for r in first["parts"][:4]}, "fine")
+    shown = [r["part"] for r in to_the_end(call, first)]
+    assert len(shown) == len(set(shown))
+    fresh = {r["part"] for r in to_the_end(call, call())}
+    assert fresh and fresh <= set(shown)
+
+
+def test_odd_parts_go_on_after_a_repair(medallion):
+    s = medallion
+    labels = s._parts("fine")
+    chosen = set()
+    for i, j in continuations(s.mesh, labels):
+        if i and j and not {i, j} & chosen:
+            chosen.add(min(i, j))
+    paint_triangles(s, np.isin(labels, list(chosen)), 2)
+
+    def call(**more):
+        return s.odd_parts("fine", 12, **more)
+
+    def keys(rows):
+        return [(r["part"], r["other"], r["reason"]) for r in rows]
+
+    first = call()
+    s.fill_parts({r["part"] if r["color"] == 2 else r["other"]: 1 for r in first["parts"][:4]}, "fine")
+    shown = keys(to_the_end(call, first))
+    assert len(shown) == len(set(shown))
+    fresh = set(keys(to_the_end(call, call())))
+    assert fresh and fresh <= set(shown)
 
 
 def test_a_small_hidden_spot_is_not_listed(strap):

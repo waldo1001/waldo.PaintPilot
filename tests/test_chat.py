@@ -1476,6 +1476,30 @@ def test_a_job_that_cannot_start_keeps_what_was_looked_at(app, monkeypatch, tmp_
     assert goes_on(app, starts)
 
 
+def test_a_new_message_sees_the_lists_from_the_start(app):
+    app.session.rows_shown = {"patches": {1}}
+    send(app, "make it red"), wait(app)
+    assert app.session.rows_shown == {}
+
+
+def test_going_on_keeps_what_the_lists_showed(app, monkeypatch, tmp_path):
+    starts, job = limited(monkeypatch, app, tmp_path)
+    job()
+    app.session.rows_shown = {"patches": {1}}
+    assert goes_on(app, starts)
+    assert app.session.rows_shown == {"patches": {1}}
+
+
+def test_a_message_that_cannot_start_keeps_what_the_lists_showed(app, monkeypatch):
+    def gone(self, *arguments):
+        raise chats.PaintError("gone")
+
+    monkeypatch.setattr(chats.Claude, "start", gone)
+    app.session.rows_shown = {"patches": {1}}
+    assert "error" in send(app, "make it red").json()
+    assert app.session.rows_shown == {"patches": {1}}
+
+
 def test_another_project_is_not_gone_on_with(app, monkeypatch, tmp_path):
     other = write_project3(tmp_path / "b.3mf", [cube(cells=2)])
     starts, job = limited(monkeypatch, app, tmp_path)
