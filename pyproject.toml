@@ -41,7 +41,7 @@ Issues = "https://github.com/waldo1001/waldo.PaintPilot/issues"
 paintpilot = "paintpilot.cli:main"
 
 [tool.pytest.ini_options]
-markers = ["slicer: runs the installed PrusaSlicer 3.0 (skipped when it is absent)"]
+markers = ["slicer: runs the installed PrusaSlicer 3.0 or 2.9 (skipped when it is absent)"]
 testpaths = ["tests"]
 
 [tool.ruff]

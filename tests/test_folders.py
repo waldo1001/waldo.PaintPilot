@@ -50,7 +50,7 @@ def test_a_file_and_a_pasted_path(tmp_path, monkeypatch):
         assert folders.look(pasted) == {"file": str(model)}, pasted
     assert folders.look(None)["folder"] == folders.look("  ")["folder"] == str(tmp_path)
     assert folders.look("Sub")["folder"] == str(tmp_path / "Sub")
-    with pytest.raises(PaintError, match="^Choose an STL, an OBJ or a PrusaSlicer 3.0 project \\(3MF\\)\\.$"):
+    with pytest.raises(PaintError, match="^Choose an STL, an OBJ or a PrusaSlicer project \\(3MF\\)\\.$"):
         folders.look(str(other))
     for gone in (tmp_path / "nothing.stl", other / "below.stl"):
         with pytest.raises(PaintError) as told:

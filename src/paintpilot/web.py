@@ -21,7 +21,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import cases, check, claude_setup, example, folders, library, packing, printers, project3, slicer, strip, views_of_spots
+from . import cases, check, claude_setup, example, folders, library, packing, printers, projects, slicer, strip, views_of_spots
 from .errors import Needs
 from .session import PaintError, Session
 from .view import Camera
@@ -90,7 +90,7 @@ def choose_file() -> dict:
     ours = {"path": None, "browse": True}
     if sys.platform != "darwin":
         return ours
-    script = 'tell application "System Events"\nactivate\nPOSIX path of (choose file with prompt "Open a model (STL, OBJ) or a PrusaSlicer 3.0 project" of type {"3mf", "public.3mf", "com.prusa3d.3mf", "stl", "obj", "public.standard-tesselated-geometry-format", "public.geometry-definition-format"})\nend tell'
+    script = 'tell application "System Events"\nactivate\nPOSIX path of (choose file with prompt "Open a model (STL, OBJ) or a PrusaSlicer project" of type {"3mf", "public.3mf", "com.prusa3d.3mf", "stl", "obj", "public.standard-tesselated-geometry-format", "public.geometry-definition-format"})\nend tell'
     try:
         done = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=600)
     except (OSError, subprocess.SubprocessError):
@@ -124,11 +124,12 @@ def project_of(path: str, setup: dict | None) -> tuple[str | None, bool]:
         raise PaintError(f"{path} does not exist")
     if not os.path.getsize(path):
         raise PaintError(f"{path} is empty. In Dropbox: make the file available offline first.")
-    if not slicer.available():
-        raise Needs("prusaslicer", slicer.missing())
+    generation = printers.generation_for((setup or {}).get("slicer"))
+    if not slicer.has(generation):
+        raise Needs("prusaslicer", slicer.why_not(generation))
     if setup is None:
         return None, False
-    printers.create(path, project, setup.get("printer"), setup.get("layer"), setup.get("filament"))
+    printers.create(path, project, setup.get("printer"), setup.get("layer"), setup.get("filament"), slicer_version=generation)
     return project, True
 
 
@@ -199,7 +200,7 @@ class PrintCheck:
                     self.session.write_copy(copy)
                     self.of = (self.session.opened, self.session.version)
                     path = self.session.project.path
-                    saved = project3.same_content(copy, path)  # else the check is not of his file
+                    saved = projects.same_content(copy, path)  # else the check is not of his file
                     wanted = _wanted(self.session)
                 gcode = os.path.join(folder, "kept.gcode") if keep else None
                 # With changes to check, the object must stay where it is: on the bed their heights would be other places.
@@ -207,7 +208,7 @@ class PrintCheck:
                 report = slicer.print_report(copy, **options)
                 right = _right(wanted, report.get("changes_of_colour", []))
                 if keep:
-                    saved = project3.same_content(copy, path)  # he may have saved something else meanwhile
+                    saved = projects.same_content(copy, path)  # he may have saved something else meanwhile
                 result = report if right is None else {**report, "changes_right": right, "changes_saved": saved}
                 if keep:
                     result = {**result, "keep": True}
@@ -243,6 +244,7 @@ def build(session: Session, chat=None, keeper=None, asked: str | None = None) ->
                 "project": {k: info[k] for k in ("path", "printer", "size_mm", "parts", "warnings")},
                 "mesh": f"{info['path']}:{session.opened}",
                 "palette": info["palette"],
+                "colour_mixes": info["colour_mixes"],  # false in a project of PrusaSlicer 2.9
                 "changes": session.color_changes(),
                 "change_notes": session.change_notes,
                 "log": session.log(),
@@ -344,7 +346,7 @@ def build(session: Session, chat=None, keeper=None, asked: str | None = None) ->
             trouble = _shown(made["file"])
             return {**made, "opened": not trouble, "trouble": trouble}
         if name == "printer_options":
-            return printers.options(body["printer"])
+            return printers.options(body.get("printer") or None, body.get("slicer"))
         if name == "library":
             return {"filaments": library.filaments(), "looks": library.looks()}
         if name in ("add_filament", "remove_filament"):
@@ -497,7 +499,7 @@ def build(session: Session, chat=None, keeper=None, asked: str | None = None) ->
                 return {**slicer.show(path), "saved": bool(saved)}
             except slicer.ByHand as error:  # the page says how, so this is no error
                 system = {"darwin": "mac", "win32": "windows"}.get(sys.platform, "linux")
-                return {"by_hand": True, "path": path, "saved": bool(saved), "trouble": str(error), "system": system}
+                return {"by_hand": True, "path": path, "saved": bool(saved), "trouble": str(error), "system": system, **({"slicer": "2.9"} if slicer.generation_of(path) == 2 else {})}
             except (slicer.SlicerError, subprocess.SubprocessError) as error:
                 raise PaintError(("The paint is saved. " if saved else "") + str(error)) from error
         finally:

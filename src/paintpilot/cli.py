@@ -40,7 +40,7 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     mcp = commands.add_parser("mcp", help="MCP server on stdio, with the viewer on localhost")
     mcp.add_argument("--no-web", action="store_true", help="without the viewer")
-    model = "model or project to open: STL, OBJ or a PrusaSlicer 3.0 project"
+    model = "model or project to open: STL, OBJ or a PrusaSlicer project (3.0 or 2.9)"
     web = commands.add_parser("web", help="only the viewer, for painting by hand")
     web.add_argument("project", nargs="?", help=model)
     app = commands.add_parser("app", help="paint by chatting, beside the model (needs Claude Code)")

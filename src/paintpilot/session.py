@@ -12,7 +12,7 @@ from dataclasses import dataclass
 import numpy as np
 from PIL import Image
 
-from . import kernels, library, mixing, printers, project2, project3, smooth, tour
+from . import kernels, library, mixing, printers, project2, project3, projects, smooth, tour
 from . import mesh as meshes
 from . import streaks as streaking
 from . import view as views
@@ -62,7 +62,7 @@ class Session(PartTools, Aftercare):
             if os.path.getsize(path) == 0:
                 raise PaintError(f"{path} is empty. In Dropbox: make the file available offline first.")
             with np.errstate(all="ignore"):  # numbers too large to work with are refused below, not warned about
-                project = project3.read(path)
+                project = projects.read(path)
                 vertices, triangles, mirrored, ranges = [], [], [], []
                 first_vertex = first = 0
                 for part in project.parts:
@@ -83,7 +83,7 @@ class Session(PartTools, Aftercare):
                     if part.paint and max(part.paint) >= count:
                         raise PaintError(f"The paint of {part.name} does not fit its mesh")
                     paint.load(part.paint, start)
-                palette = Palette(project.colors, project.filaments, project.mixes, project.later)
+                palette = Palette(project.colors, project.filaments, project.mixes, project.later, project.generation == 3)
                 mixing.look_up(palette.colors, palette.recipes())
                 palette.table()  # every colour and mix must have a colour to show
             except PaintError:
@@ -141,6 +141,8 @@ class Session(PartTools, Aftercare):
             "path": self.project.path,
             "printer": self.project.printer,
             "saved_by": self.project.application,
+            "slicer": projects.NAMES[self.project.generation],
+            "colour_mixes": self.palette.can_mix,
             "size_mm": [round(float(v), 1) for v in high - low],
             "parts": [
                 {"part": i + 1, "name": p.name, "triangles": count, "prints_unpainted_with_toolhead": p.extruder}
@@ -151,13 +153,13 @@ class Session(PartTools, Aftercare):
             "live_viewer": self.viewer,
         }
 
-    def create(self, mesh_path: str, project_path: str, scale: float = 1.0, printer=None, layer=None, filament=None) -> dict:
+    def create(self, mesh_path: str, project_path: str, scale: float = 1.0, printer=None, layer=None, filament=None, slicer=None) -> dict:
         mesh_path, project_path = (os.path.abspath(os.path.expanduser(p)) for p in (mesh_path, project_path))
         if not os.path.exists(mesh_path):
             raise PaintError(f"{mesh_path} does not exist")
         if os.path.exists(project_path):
             raise PaintError(f"{project_path} exists already, choose another name")
-        made = printers.create(mesh_path, project_path, printer, layer, filament, scale)
+        made = printers.create(mesh_path, project_path, printer, layer, filament, scale, slicer)
         return {**self.open(project_path), "made_for": made}
 
     def save(self, path: str | None = None, overwrite_newer: bool = False) -> dict:
@@ -205,7 +207,7 @@ class Session(PartTools, Aftercare):
         """After another program wrote the file, take what decides the heights from it as it is now."""
         if os.stat(self.project.path).st_mtime_ns == self.stamp:
             return
-        fresh = project3.read(self.project.path)
+        fresh = projects.read(self.project.path)
 
         def heights(parts):
             return [part.vertices @ part.matrix[2, :3] + part.matrix[2, 3] for part in parts]
@@ -223,7 +225,7 @@ class Session(PartTools, Aftercare):
         for part, (first, count) in zip(self.project.parts, self.ranges):
             paint.setdefault(part.volume_id, plain.strings(first, count))
         changed = self.settings_changed
-        project3.write(self.project.path, target, paint, self.palette.mixes if changed else None,
+        projects.write(self.project, target, paint, self.palette.mixes if changed else None,
                        self.palette.colors if changed else None, self._to_write())
         return paint
 
@@ -359,7 +361,9 @@ class Session(PartTools, Aftercare):
         """What the loaded filaments can do for a wanted colour: single toolheads and mixes, best first."""
         with self.lock:
             self._need_project()
-            out = mixing.match(self.palette.colors, hexa(rgb(color)), count)
+            out = mixing.match(self.palette.colors, hexa(rgb(color)), count, self.palette.can_mix)
+            if not self.palette.can_mix:
+                out["note"] = "This project is for PrusaSlicer 2.9, which cannot mix colours: only the toolheads are compared."
             have = {recipe: m["id"] for m in self.palette.mixes if not m.get("color") and m.get("kind", "fullspectrum") == "fullspectrum"
                     for recipe in [frozenset((p["extruder"], round(100 * p["ratio"])) for p in m["components"])]}
             for row in out["options"]:
@@ -374,7 +378,8 @@ class Session(PartTools, Aftercare):
                 out["use_of_toolheads_percent"] = {
                     t: round(share.get(t, 0) + share.get(later_number(t), 0) + sum(share.get(m["id"], 0) for m in self.palette.mixes if any(p["extruder"] == t for p in m["components"])), 1)
                     for t in range(1, self.palette.tools + 1)}
-                out["advice"] = ("No mix of these filaments gives this colour. Use the best one and tell the user what is different, "
+                out["advice"] = (("No mix of these filaments gives this colour. " if self.palette.can_mix else "None of the loaded filaments has this colour. ")
+                                 + "Use the best one and tell the user what is different, "
                                  "or name a filament of this colour and the least used toolhead for it.")
             return out
 
@@ -797,7 +802,7 @@ class Session(PartTools, Aftercare):
                 for changes in reversed(again):
                     for change in reversed(changes):
                         self.paint.apply(change)
-            return states, leaves, Palette(colors, self.palette.filaments, mixes, later).entries()
+            return states, leaves, Palette(colors, self.palette.filaments, mixes, later, self.palette.can_mix).entries()
 
     def frame(self, view: str) -> views.Frame:
         """Current picture data of a view; drawn again when the paint changed."""

@@ -137,6 +137,9 @@ def use_look(session, name: str) -> tuple[str, list[str]]:
             if len(recipe) < 2:
                 continue  # a gradient; those are not made here
             have = next((m["id"] for m in session.palette.mixes if {(c["extruder"], round(100 * c.get("ratio", 0))) for c in m["components"]} == recipe), None)
+            if not session.palette.can_mix:  # PrusaSlicer 2.9: the toolhead that comes closest
+                here[entry["id"]] = mixing.match(session.palette.colors, entry["color"], 1, False)["options"][0]["parts"][0]["toolhead"]
+                continue
             here[entry["id"]] = have or session.define_mix([(t, r) for t, r in recipe])["id"]
         rows = [f"{here[e['id']]} {e['color']} ({e['percent']}% of that model)" for e in look["colors"] if e["id"] in here]
         things = [f"{t['name']}: colour {here[t['color']]}" for t in look["things"] if t["color"] in here]

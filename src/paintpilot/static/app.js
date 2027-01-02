@@ -368,6 +368,9 @@ async function refresh() {
     return;
   }
   palette = state.palette;
+  // PrusaSlicer 2.9 cannot mix: there the wanted colour is compared with the loaded filaments only.
+  $('mixTitle').textContent = state.colour_mixes === false ? 'Match a colour' : 'Mix a colour';
+  $('match').textContent = state.colour_mixes === false ? 'Find the closest filament' : 'Find the best mix';
   $('file').textContent = state.example ? 'Example: treasure chest' : `${nameOf(state.project.path)} | ${state.project.printer} | ${state.project.size_mm.join(' x ')} mm`;
   $('file').title = state.project.path;
   // Another model, perhaps opened in another tab: a message that waits for Claude Code was for the old one.
@@ -401,7 +404,7 @@ function showExample(state) {
   exampleKey = state.mesh;
   sentences = state.example?.sentences ?? null;
   $('slicer').disabled = Boolean(sentences);
-  $('slicer').title = sentences ? 'The example has no printer settings' : 'Saves the paint, then opens the model in PrusaSlicer 3.0';
+  $('slicer').title = sentences ? 'The example has no printer settings' : 'Saves the paint, then opens the model in the PrusaSlicer it was made for';
   $('print').classList.toggle('example', Boolean(sentences));
   claudeReady = sentences && canChat ? claudeHere() : null;  // it can take seconds, so it is asked before he clicks
   chatVersion = null;  // the chat says more in the example
@@ -488,6 +491,8 @@ function showNeed(what, text, retry, file = '', byItself = false) {
   need = { what, retry, from: box.open ? need.from : document.activeElement };
   box.querySelectorAll('[data-need]').forEach((e) => { e.hidden = e.dataset.need !== what; });
   $('needFile').textContent = file;
+  const older = what === 'prusaslicer' && /PrusaSlicer 2\.9|PAINTPILOT_SLICER2/.test(text || '');  // he chose 2.9 and it is not there
+  $('needSlicer').textContent = `This model needs PrusaSlicer ${older ? '2.9' : '3.0'}`; $('needWhy').lastChild.textContent = ` into a project that can hold paint. It is free.${older ? '' : ' Your own PrusaSlicer 2 can stay.'}`;
   $('needText').replaceChildren(...(what === 'claude' ? [] : linked(text)));  // for Claude Code the steps say it
   $('needKept').hidden = !retry;
   $('needAgain').textContent = what === 'claude' ? 'Start' : 'Try again';
@@ -942,15 +947,18 @@ function askPrinter(path, told) {
   closeHand();
   $('printerFile').textContent = nameOf(path);
   const fill = (id, rows, chosen) => $(id).replaceChildren(...rows.map(([value, title]) => element('option', { value, selected: value === chosen }, title)));
+  fill('slicerKind', (told.slicers || []).map((s) => [s.name, s.title + (s.installed ? '' : ' (not installed)')]), told.slicer);
   fill('printer', [...(told.printer ? [] : [['', 'Choose your printer']]), ...told.printers.map((p) => [p.name, p.title])], told.printer || '');
   fill('layer', (told.layers || []).map((n) => [n, n]), told.layer);
   fill('spool', (told.filaments || []).map((n) => [n, n]), told.filament);
   $('layer').disabled = $('spool').disabled = $('printerGo').disabled = !told.printer;
   $('printerBox').hidden = false; $('printer').focus();
 }
-$('printer').onchange = async () => { const path = printerFor, told = $('printer').value && await operate('printer_options', { printer: $('printer').value }); if (told) askPrinter(path, told); };
+$('printer').onchange = async () => { const path = printerFor, told = $('printer').value && await operate('printer_options', { printer: $('printer').value, slicer: $('slicerKind').value }); if (told) askPrinter(path, told); };
+// The printers have other names in the other PrusaSlicer, so the list is asked again.
+$('slicerKind').onchange = async () => { const path = printerFor, told = await operate('printer_options', { printer: '', slicer: $('slicerKind').value }); if (told) askPrinter(path, told); };
 $('printerCancel').onclick = () => { $('printerBox').hidden = true; };
-$('printerGo').onclick = () => { $('printerBox').hidden = true; openProject(printerFor, { printer: $('printer').value, layer: $('layer').value, filament: $('spool').value }); };
+$('printerGo').onclick = () => { $('printerBox').hidden = true; openProject(printerFor, { printer: $('printer').value, layer: $('layer').value, filament: $('spool').value, slicer: $('slicerKind').value }); };
 // The file window of the page, where the system has none that tells a web page where a file is.
 let opener = null, upTo = null, asking = 0;
 function closeBrowse() { if ($('browseBox').hidden) return; asking++; $('browseBox').hidden = true; opener?.focus(); }
@@ -991,7 +999,9 @@ $('browseCancel').onclick = closeBrowse;
 // Where PrusaSlicer cannot be driven, the page says how to open the saved project there.
 let handKeys = '';
 function closeHand() { if ($('handBox').hidden) return; $('handBox').hidden = true; $('slicer').focus(); }
-function byHand({ path, saved, trouble, system }) {
+function byHand({ path, saved, trouble, system, slicer = '3.0' }) {
+  $('handTitle').textContent = `Open it in PrusaSlicer ${slicer}`;
+  $('handWhere').textContent = `In PrusaSlicer ${slicer}, choose File, Open project.`;
   closeBrowse();
   $('printerBox').hidden = true;
   handKeys = system === 'mac' ? 'Cmd+C' : 'Ctrl+C';
