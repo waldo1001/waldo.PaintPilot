@@ -147,6 +147,10 @@ At 1280 and 800 pixels wide: `Looked at 87% up close`, `Stopped with close-ups l
 **Checks on macOS.** `ruff check`, `check_text.py` and `check_specs.py` pass. `pytest -m "not slicer" -n auto`: 725 passed, 2 skipped.
 A run before that one had 724 passed and 1 failed: numba stopped with `key already in dictionary` while it compiled `grain.py`, which this spec does not change. The file alone (13 passed) and the next full run passed.
 
+**After the merge of `origin/main` 787ff1d (spec 0108).** One conflict, in `CHANGELOG.md`: both lines are kept. On the merged code, on macOS: `ruff check`, `check_text.py`, `check_specs.py` and `tools/smoke.py` pass; `pytest -m "not slicer" -n auto`: 740 passed, 2 skipped.
+The totals above are from before that merge. The page of section 8 was not run again.
+A temporary test, not kept, ran three of the new chat tests on a project of PrusaSlicer 2.9: they passed, and opening it set the count of close-ups back to 0.
+
 **Choices and deviations.** None from section 5. A tour without any stop still gives `left` 0, as section 5 says; no test has such a tour.
 
 **Not tested.**
