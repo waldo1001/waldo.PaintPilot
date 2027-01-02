@@ -1,8 +1,8 @@
 ---
 issue: 106
 title: The AI sees every loose area and every doubtful part, also when it repairs between two pages
-status: draft
-approved:
+status: approved
+approved: 2027-01-02, by waldo in the chat with Claude, who asked "Do you approve spec 0106 as written?": "Yes, approve 0106"
 depends: []
 ---
 

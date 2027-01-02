@@ -1,8 +1,8 @@
 ---
 issue: 107
 title: A Detailed job goes on as long as it sees new close-ups, and can always be finished
-status: draft
-approved:
+status: approved
+approved: 2027-01-02, by waldo in the chat with Claude, who asked "Do you approve spec 0107 as written?": "Yes, approve 0107"
 depends: []
 ---
 
