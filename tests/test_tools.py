@@ -75,8 +75,9 @@ def test_the_click_file_fits_the_release():
     root = Path(check_specs.__file__).parent.parent
     data = (root / "PaintPilot.bat").read_bytes()
     assert data.isascii() and data.count(b"\n") == data.count(b"\r\n") > 40  # Windows loses its way in a file with other line ends
-    address = re.search(r'PAINTPILOT_PACKAGE=(https://[^"]+)"', data.decode())[1]
-    assert f"uvx --from {address} paintpilot app" in (root / "README.md").read_text(encoding="utf-8")
+    version = re.search(r'PAINTPILOT_PACKAGE=https://[^"]+/download/v([^/"]+)/paintpilot-\1-py3-none-any\.whl"', data.decode())[1]
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    assert f"/releases/download/v{version}/PaintPilot.bat)" in readme and "\nuvx paintpilot app\n" in readme
 
 
 ROOT = Path(__file__).parent.parent

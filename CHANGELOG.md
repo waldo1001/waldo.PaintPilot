@@ -5,6 +5,9 @@ For users. The newest version is on top; the release page shows the same text.
 ## Unreleased
 
 - The first search for the parts of a large model with large flat faces takes much less time. The parts are the same as before.
+
+## 0.3.0 (2027-01-02)
+
 - In a check of the whole model the AI no longer jumps over spots when it repairs something between two pages of a list.
 - A Detailed job no longer stops too early when the AI starts its close-ups late or makes them narrower. When it does stop with close-ups left, the page says so and offers *Finish in detail*.
 - PaintPilot also works with **PrusaSlicer 2.9**, the stable version. Open a project that 2.9 saved, or open an STL and choose *PrusaSlicer 2.9* in the printer window. You paint with the loaded filaments; colour mixes and colour changes during the print need 3.0. On a Mac PaintPilot finds 2.9 by itself; on Windows and Linux set `PAINTPILOT_SLICER2`, and making a project from an STL only works on a Mac for now.
@@ -32,6 +35,9 @@ For users. The newest version is on top; the release page shows the same text.
   or a message from inside the program. The model you had open stays open.
 - You can give an STL or OBJ on the command line: "paintpilot app model.stl". A file that cannot be opened gives one sentence instead of a
   Python traceback.
+
+Not tested yet: a real print; *Open in PrusaSlicer* with a real window of 2.9; PrusaSlicer 2.9 on Windows and Linux; and use on a real
+Windows or Linux computer. The automatic tests run on macOS, Windows and Linux.
 
 ## 0.2.0 (2026-12-30)
 
