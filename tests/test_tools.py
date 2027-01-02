@@ -418,15 +418,25 @@ def without_view(rows):
     return [{k: v for k, v in row.items() if k != "view"} for row in rows]
 
 
-def test_patches_go_on_with_skip(speckled):
+def test_patches_go_on(speckled):
     first = speckled.patches(max_area=150, limit=12)
-    second = speckled.patches(max_area=150, limit=12, skip=12)
+    second = speckled.patches(max_area=150, limit=12, go_on=True)
     assert [r["patch"] for r in first["patches"]] == list(range(1, 13))
     assert [r["patch"] for r in second["patches"]] == [13, 14, 15]
     sizes = [r["area_mm2"] for r in first["patches"] + second["patches"]]
     assert all(a > b for a, b in zip(sizes, sizes[1:]))
     assert first["found"] == second["found"] == 15 and first["total_mm2"] == second["total_mm2"]
-    assert first["skipped"] == 0 and second["skipped"] == 12
+    assert (first["left"], second["left"]) == (3, 0)
+
+
+def test_a_repair_between_two_pages_skips_nothing(speckled):
+    first = speckled.patches(max_area=150, limit=12)
+    for row in first["patches"][:2]:
+        speckled.bucket_fill(row["view"], row["x"], row["y"], 1)
+    second = speckled.patches(max_area=150, limit=12, go_on=True)
+    assert [r["patch"] for r in second["patches"]] == [13, 14, 15]
+    assert [r["area_mm2"] for r in second["patches"]] == [4.41, 3.24, 2.25]
+    assert second["found"] == 13 and second["left"] == 0
 
 
 def test_patches_from_a_smallest_size(speckled):
@@ -434,15 +444,59 @@ def test_patches_from_a_smallest_size(speckled):
     assert found["found"] == 12 and all(r["area_mm2"] >= 5 for r in found["patches"])
 
 
-def test_a_skip_past_the_end_is_empty(speckled):
-    found = speckled.patches(max_area=150, skip=40)
-    assert found["patches"] == [] and "image" not in found and found["found"] == 15 and found["skipped"] == 40
+def test_after_the_last_page_there_is_nothing(speckled):
+    speckled.patches(max_area=150, limit=12)
+    speckled.patches(max_area=150, limit=12, go_on=True)
+    found = speckled.patches(max_area=150, limit=12, go_on=True)
+    assert found["patches"] == [] and "image" not in found and found["found"] == 15 and found["left"] == 0
+
+
+def test_without_go_on_the_list_starts_again(speckled):
+    first = speckled.patches(max_area=150, limit=12)
+    again = speckled.patches(max_area=150, limit=12)
+    assert without_view(first["patches"]) == without_view(again["patches"])
+    assert [r["patch"] for r in again["patches"]] == list(range(1, 13)) and again["left"] == 3
+
+
+def top_squares(session, colors):
+    """On the top of a cube of 40 mm with 12 squares a side: paint the squares (column, row, columns, rows) with a colour."""
+    mesh = session.mesh
+    top = mesh.normals[:, 2] > 0.9
+    column, row = (np.floor((mesh.centers[:, k] - mesh.bounds[0][k]) / (40 / 12)).astype(int) for k in (0, 1))
+    changes = []
+    for (c, r, wide, high), color in colors:
+        mask = top & (column >= c) & (column < c + wide) & (row >= r) & (row < r + high)
+        changes.append(session.paint.fill_change(mask, color))
+    for change in changes:
+        session._commit("squares", -1, [change])
+
+
+@pytest.fixture
+def plain_top(open_mesh):
+    session = open_mesh(cube(40, cells=12))
+    session.fill_all(1)
+    return session
+
+
+def test_areas_of_the_same_size_are_all_shown(plain_top):
+    top_squares(plain_top, [((c, r, 1, 1), 2) for c in range(0, 12, 2) for r in range(0, 12, 2)])
+    pages = [plain_top.patches(max_area=150, limit=12, go_on=i > 0) for i in range(3)]
+    assert [p["left"] for p in pages] == [24, 12, 0]
+    assert [r["patch"] for p in pages for r in p["patches"]] == list(range(1, 37))
+
+
+def test_a_joined_area_is_shown(plain_top):
+    top_squares(plain_top, [((0, 0, 3, 2), 2), ((3, 0, 1, 1), 3), ((6, 0, 2, 2), 2), ((6, 6, 2, 1), 2)])
+    first = plain_top.patches(max_area=150, limit=2)["patches"]
+    plain_top.bucket_fill(first[0]["view"], first[0]["x"], first[0]["y"], 3)
+    second = plain_top.patches(max_area=150, limit=2, go_on=True)["patches"]
+    assert [(r["color"], r["area_mm2"]) for r in second] == [(3, 77.78), (2, 22.22)]
 
 
 def test_patches_without_new_arguments_are_as_before(speckled):
-    plain = speckled.patches()
-    more = speckled.patches(limit=12)
-    assert len(plain["patches"]) == 9 and len(more["patches"]) > 9 and plain["skipped"] == 0
+    plain = speckled.patches(max_area=150)
+    more = speckled.patches(max_area=150, limit=12)
+    assert len(plain["patches"]) == 9 and len(more["patches"]) > 9 and plain["left"] == 6
     assert without_view(plain["patches"]) == without_view(more["patches"][:9])
 
 

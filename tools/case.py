@@ -51,12 +51,12 @@ def count(places: list[dict]) -> int:
 
 def _listed(ask, place) -> list[dict]:
     """Every row of a tool that gives nine at a time."""
-    places, skip = [], 0
+    places, go_on = [], False
     while True:
-        out = ask(limit=9, skip=skip)
+        out = ask(limit=9, go_on=go_on)
         places += [place(row) for row in out["parts"]]
-        skip += 9
-        if skip >= out["found"]:
+        go_on = True
+        if not out["left"]:
             return places
 
 

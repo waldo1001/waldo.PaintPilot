@@ -1,7 +1,7 @@
 ---
 issue: 106
 title: The AI sees every loose area and every doubtful part, also when it repairs between two pages
-status: approved
+status: built
 approved: 2027-01-02, by waldo in the chat with Claude, who asked "Do you approve spec 0106 as written?": "Yes, approve 0106"
 depends: []
 ---
@@ -173,3 +173,22 @@ Not tried: whether the real AI calls `go_on` until `left` is 0. Two areas of the
 None.
 
 ## 11. Built
+
+2027-01-02, branch `spec/0106-go-on-without-skipping`, on `origin/main` f8673ab, which has spec 0107. Built as section 5 says. The facts of section 4 still held there.
+
+**Red.** 13 tests failed before the code was written (13 failed, 221 passed, in `test_tools.py`, `test_parts.py`, `test_chat.py` and `test_servers.py`): the new tests for the three lists and for the instructions, the two tests that changed, and `test_a_new_message_sees_the_lists_from_the_start`.
+`test_going_on_keeps_what_the_lists_showed` and `test_a_message_that_cannot_start_keeps_what_the_lists_showed` passed already: they guard what must not change.
+
+**Mutation.** With the rows taken from the place `len(set)` on, `test_a_repair_between_two_pages_skips_nothing` failed (`[13] == [13, 14, 15]`), and so did `test_a_joined_area_is_shown`, `test_half_painted_goes_on_after_a_repair` and `test_odd_parts_go_on_after_a_repair` (4 failed, 80 passed).
+
+**Smoke (section 8).** The two sheets on `speckled`: the first has areas 1 to 12, from 92.16 to 5.76 mm2, with `left` 3. After the repair of its first two rows the second has 13, 14 and 15, of 4.41, 3.24 and 2.25 mm2, each at an island that no row of the first sheet points at, with `left` 0.
+
+**Checks on macOS.** `ruff check`, `check_text.py`, `check_specs.py` and `tools/smoke.py` pass. `pytest -m "not slicer" -n auto`: 750 passed, 2 skipped. With the PrusaSlicer 3.0 beta, `pytest -n auto`: 764 passed, 3 skipped.
+
+**Choices and deviations.** In section 7, `test_patches_without_new_arguments_are_as_before` uses `max_area=150`, as the first line of that list says: only then is `left` 6. With the call as it was, without `max_area`, there are 10 areas and `left` would be 1.
+
+**Not tested.**
+
+- The real Claude Code: whether it calls `go_on` until `left` is 0.
+- The table of section 4 was not run again.
+- Windows and Linux: left to CI. PrusaSlicer 2.9 is not installed here.
