@@ -181,7 +181,7 @@ class Aftercare:
             for step in spec.get("recolor") or []:
                 to = step["to"]
                 if isinstance(to, str) and to.startswith("#"):
-                    best = mixing.match(palette.colors, hexa(rgb(to)), 1)["options"][0]
+                    best = mixing.match(palette.colors, hexa(rgb(to)), 1, palette.can_mix)["options"][0]
                     fits.append({"wanted": to, "got": best["color"], "fit": best["fit"], "difference": best["compared_with_wanted"]})
                     parts = best["parts"]
                     recipe = {(p["toolhead"], round(100 * p["ratio"])) for p in parts}
@@ -216,7 +216,7 @@ class Aftercare:
                 raise PaintError("Give two to four variations")
             ready = []
             for spec in variations:
-                palette = Palette(self.palette.colors, self.palette.filaments, self.palette.mixes, self.palette.later)
+                palette = Palette(self.palette.colors, self.palette.filaments, self.palette.mixes, self.palette.later, self.palette.can_mix)
                 fits: list[dict] = []
                 inverse = self._vary(spec, palette, fits)
                 try:
@@ -243,7 +243,7 @@ class Aftercare:
             if not 0 <= number < len(ready):
                 raise PaintError("That variation is not there any more: the paint changed since.")
             name, spec = ready[number]["name"], ready[number]["spec"]
-            palette = Palette(self.palette.colors, self.palette.filaments, self.palette.mixes, self.palette.later)
+            palette = Palette(self.palette.colors, self.palette.filaments, self.palette.mixes, self.palette.later, self.palette.can_mix)
             # Do it, take it back while keeping the steps, and commit those: then it can be undone.
             changes = [self.paint.apply(c) for c in reversed(self._vary(spec, palette, []))][::-1]
             self.palette.colors, self.palette.mixes = palette.colors, palette.mixes

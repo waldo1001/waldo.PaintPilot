@@ -48,6 +48,7 @@ class Part:
     matrix: np.ndarray  # mesh to world
     paint: dict[int, str] = field(default_factory=dict)
     extruder: int = 1  # prints everything that is not painted
+    first: int = 0  # 2.x: where its triangles start in the mesh of the object
 
 
 @dataclass
@@ -67,6 +68,7 @@ class Project:
     other_heights: list[float] = field(default_factory=list)  # of other custom G-code, such as a pause
     change_note: str = ""  # a colour change of the file that is not shown; also in warnings
     named: list[int] = field(default_factory=list)  # every number a setting has as its toolhead
+    generation: int = 3  # 3: PrusaSlicer 3.0. 2: PrusaSlicer 2.x, which has no colour mixes
 
 
 def _path_attribute(element: ET.Element) -> str | None:

@@ -151,6 +151,7 @@ def quiet(request, monkeypatch, tmp_path):
     monkeypatch.setattr(web, "RECENT", tmp_path / "recent.json")
     if "slicer" not in request.keywords:
         monkeypatch.setattr(mixing.slicer, "available", lambda: False)
+        monkeypatch.setattr(mixing.slicer, "available2", lambda: False)
         monkeypatch.setattr(mixing, "_known", {})
 
 

@@ -13,13 +13,15 @@ from mcp.server.mcpserver.exceptions import ToolError
 from PIL import Image as Picture
 from pydantic import BaseModel, Field
 
-from . import __version__, example, library, printers, project3, slicer
+from . import __version__, example, library, printers, projects, slicer
 from .session import PaintError, Session
 
 PRINT_WITH = "Tell the user to use Make the G-code in the Print tab. The PrusaSlicer window deletes the colour changes."
 
 INSTRUCTIONS = """\
-PaintPilot paints 3D models for multi-toolhead printing, inside a PrusaSlicer 3.0 project (.3mf).
+PaintPilot paints 3D models for multi-toolhead printing, inside a PrusaSlicer project (.3mf): one of PrusaSlicer 3.0, or one of
+the stable 2.9. A 2.9 project (open_project answers slicer 2.9, colour_mixes false) can only change colour: there are no colour
+mixes, define_mix is refused and match_color compares the toolheads only. Everything else is the same.
 
 Working order:
 1. open_project (or create_project for an STL/OBJ/plain 3MF). list_palette shows the colours: toolheads
@@ -220,19 +222,21 @@ def build(session: Session) -> MCPServer:
 
     @tool
     def open_project(path: str) -> str:
-        """Open a PrusaSlicer 3.0 project (.3mf) to paint. Closes the one that was open; unsaved paint is lost."""
+        """Open a PrusaSlicer project (.3mf) to paint, of 3.0 or of 2.x. Closes the one that was open; unsaved paint is lost."""
         return json.dumps(session.open(path))
 
     @tool
-    def create_project(mesh_path: str, project_path: str, scale: float = 1.0, printer: str | None = None, layer: str | None = None, filament: str | None = None) -> str:
-        """Make a 3.0 project from an STL, OBJ or plain 3MF, and open it. Without a printer it is the one the user chose last, here or in
-        PrusaSlicer; tell him which. list_printers gives the names. Other nozzles or own profiles: make the project in PrusaSlicer 3.0."""
-        return json.dumps(session.create(mesh_path, project_path, scale, printer, layer, filament))
+    def create_project(mesh_path: str, project_path: str, scale: float = 1.0, printer: str | None = None, layer: str | None = None, filament: str | None = None,
+                       slicer: Annotated[Literal["3.0", "2.9"] | None, Field(description="Which PrusaSlicer the project is for. 2.9 is the stable one and has no colour mixes. Without it: the one used last")] = None) -> str:
+        """Make a project from an STL, OBJ or plain 3MF, and open it. Without a printer it is the one the user chose last, here or in
+        PrusaSlicer; tell him which, and for which PrusaSlicer. list_printers gives the names; they differ between 3.0 and 2.9.
+        Other nozzles or own profiles: make the project in PrusaSlicer itself."""
+        return json.dumps(session.create(mesh_path, project_path, scale, printer, layer, filament, slicer))
 
     @tool
-    def list_printers(printer: str | None = None) -> str:
-        """Printers that can change filament, with the layer heights and filaments of one of them."""
-        return json.dumps(printers.options(printer))
+    def list_printers(printer: str | None = None, slicer: Literal["3.0", "2.9"] | None = None) -> str:
+        """Printers that can change filament, with the layer heights and filaments of one of them, for PrusaSlicer 3.0 or 2.9."""
+        return json.dumps(printers.options(printer, slicer))
 
     @tool
     def list_palette() -> str:
@@ -241,7 +245,7 @@ def build(session: Session) -> MCPServer:
 
     @tool
     def define_mix(parts: list[MixPart], color: str | None = None, replace: int | None = None) -> str:
-        """Define a colour mix of 2 or 3 toolheads, printed as alternating thin layers. Returns its palette number.
+        """Define a colour mix of 2 or 3 toolheads, printed as alternating thin layers. Returns its palette number. Not in a 2.9 project.
         Take the parts from match_color. color (#RRGGBB) overrules the shown colour, not the print. replace changes an existing mix."""
         return json.dumps(session.define_mix([(p.toolhead, p.ratio) for p in parts], color, replace))
 
@@ -602,16 +606,17 @@ def build(session: Session) -> MCPServer:
 
     @tool
     def import_v2_paint(path: str, copy_colors: bool = True) -> str:
-        """Bring the paint of a PrusaSlicer 2.x project over to the open 3.0 project of the same mesh. Replaces all paint."""
+        """Bring the paint of a PrusaSlicer 2.x project over to the open project of the same mesh. Replaces all paint.
+        Only needed to move paint to a 3.0 project: a 2.x project can be opened and painted as it is."""
         return json.dumps(session.import_v2(path, copy_colors))
 
     @tool
     def slice_check(gcode_path: str | None = None) -> str:
-        """Slice the saved project with PrusaSlicer 3.0 in the background and report the toolheads the G-code uses.
+        """Slice the saved project with its own PrusaSlicer (3.0 or 2.9) in the background and report the toolheads the G-code uses.
         Takes from seconds to several minutes. Save first. gcode_path, where the G-code is also written, must be a new file."""
         info = session.info()
         example.not_for_printing(session)
-        saved = project3.read(info["path"])  # what is sliced; change_note tells of changes that PaintPilot leaves alone
+        saved = projects.read(info["path"])  # what is sliced; change_note tells of changes that PaintPilot leaves alone
         return json.dumps(slicer.slice_check(info["path"], gcode_path, as_placed=bool(saved.later or saved.change_note)))
 
     return server
