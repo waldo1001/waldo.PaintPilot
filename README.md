@@ -102,7 +102,7 @@ browser with a chat next to it. You can open an STL, an OBJ or a PrusaSlicer pro
 - *Take this back* puts the model back as it was before that message, later changes included. Nothing is written to the file until you press *Save*.
 - *Before / after* puts a line over the model that you can drag: the old paint left, the new paint right. Compare with your last
   message, an earlier one, or the file as you opened it.
-- *Open in PrusaSlicer* saves the paint and opens the project in PrusaSlicer 3.0 (macOS; a 2.9 project opens in 2.9). It uses File, Open project there, so keep your
+- *Open in PrusaSlicer* saves the paint and opens the project in PrusaSlicer 3.0 (macOS; a 2.9 project opens in 2.9, which nobody tried with a real window yet). It uses File, Open project there, so keep your
   hands off the keyboard for two seconds. macOS asks once whether the program that started PaintPilot, such as Terminal, may do that
   (Accessibility). An older copy of the model that is open stays in its own tab: close it, and do not save from it.
   On Windows and Linux, and on a Mac when this does not work, the button saves the paint and the page shows what to do: copy the path,

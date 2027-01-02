@@ -81,6 +81,7 @@ MAX_PAINTING_VERSION = 1
 _NAMESPACE = rb'xmlns:(\w+)="http://schemas.slic3r.org/3mf/2017/06"'
 _VERSION = re.compile(rb'(<metadata name="(?:\w+:)?MmPaintingVersion">)(\d+)(</metadata>)')
 _TRIANGLE = re.compile(rb"(<triangle\b[^>]*?)(\s*/?>)")
+_COLOUR_LINE = re.compile(rb"^; extruder_colour = [^\r\n]*", re.M)
 _LISTED = re.compile(r'"((?:[^"\\]|\\.)*)"|([^;]+)')
 
 
@@ -97,6 +98,11 @@ def _settings(text: str, *keys: str) -> dict[str, str]:
 
 def _list(value: str) -> list[str]:
     return [quoted if quoted or not bare else bare.strip() for quoted, bare in _LISTED.findall(value)]
+
+
+def _colours(value: str) -> list[str]:
+    """The colours of a setting, one per toolhead. 2.9 writes an empty one as two quotes."""
+    return [c.strip().strip('"') for c in value.split(";")] if value.strip() else []
 
 
 def _extruder(element: ET.Element, kind: str) -> int:
@@ -181,7 +187,7 @@ def _read(path: str):
     if not parts:
         raise project3.ProjectError("The project has no model parts to paint")
 
-    own, loaded = told.get("extruder_colour", "").split(";"), told.get("filament_colour", "").split(";")
+    own, loaded = _colours(told.get("extruder_colour", "")), _colours(told.get("filament_colour", ""))
     tools = max(len(own) if any(own) else 0, len(loaded) if any(loaded) else 0, len(told.get("nozzle_diameter", "").split(",")))
     colors = [(own[i] if i < len(own) else "") or (loaded[i] if i < len(loaded) else "") or "#808080" for i in range(tools)]
     return project3.Project(
@@ -190,8 +196,10 @@ def _read(path: str):
     )
 
 
-def _repainted(model: bytes, paint: dict[int, dict[int, str]]) -> bytes:
-    """The model with the paint of every object replaced. ``paint`` has, per object, a string per triangle."""
+def _repainted(model: bytes, paint: dict[int, dict[int, str]], owned: dict[int, list[tuple[int, int]]]) -> bytes:
+    """The model with the paint of the opened parts replaced. ``paint`` has, per object, a string per triangle;
+    ``owned`` the first and last triangle of each opened part. Every other triangle, such as those of a modifier or
+    of an object that is not on the bed, keeps what it has."""
     found = re.search(_NAMESPACE, model[:20000])
     prefix = found.group(1) if found else b"slic3rpe"
     out: list[bytes] = []
@@ -205,18 +213,24 @@ def _repainted(model: bytes, paint: dict[int, dict[int, str]]) -> bytes:
         if first < 0 or last < 0:
             raise ValueError("mesh without triangles")
         section = model[first:last]
-        if b"mmu_segmentation" in section:
-            section = PAINT_ATTRIBUTE.sub(b"", section)
-        strings = paint.get(object_id)
-        if strings:
+        strings, ranges = paint.get(object_id, {}), owned.get(object_id)
+        if ranges and (strings or b"mmu_segmentation" in section):
+            mine = np.zeros(max(end for _, end in ranges) + 1, dtype=bool)
+            for a, b in ranges:
+                mine[a : b + 1] = True
             number = iter(range(1 << 62))
             later = b" " + prefix + b":fuzzy_skin="
 
-            def one(match, strings=strings, number=number, later=later):
-                string = strings.get(next(number))
-                if string is None:
+            def one(match, strings=strings, number=number, later=later, mine=mine):
+                n = next(number)
+                if n >= len(mine) or not mine[n]:
                     return match.group(0)
                 head, rest = match.group(1), b""
+                if b"mmu_segmentation" in head:
+                    head = PAINT_ATTRIBUTE.sub(b"", head)
+                string = strings.get(n)
+                if string is None:
+                    return head + match.group(2)
                 skin = head.find(later)  # PrusaSlicer writes fuzzy skin after the paint; keep its order
                 if skin >= 0:
                     head, rest = head[:skin], head[skin:]
@@ -246,7 +260,9 @@ def write(source: str, target: str, parts: list, paint: dict[int, tuple[dict[int
     from . import project3
 
     by_object: dict[int, dict[int, str]] = {}
+    owned: dict[int, list[tuple[int, int]]] = {}
     for part in parts:
+        owned.setdefault(part.object_id, []).append((part.first, part.first + len(part.triangles) - 1))
         strings, version = paint.get(part.volume_id, ({}, 1))
         if version > MAX_PAINTING_VERSION:
             raise project3.ProjectError("PrusaSlicer 2.9 cannot hold this paint: it uses a colour number above 16")
@@ -259,16 +275,14 @@ def write(source: str, target: str, parts: list, paint: dict[int, tuple[dict[int
         with zipfile.ZipFile(source) as old, zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED) as new:
             for info in old.infolist():
                 if info.filename == MODEL:
-                    new.writestr(MODEL, _repainted(old.read(MODEL), by_object), compresslevel=3)
+                    new.writestr(MODEL, _repainted(old.read(MODEL), by_object, owned), compresslevel=3)
                 elif info.filename == CONFIG and colors is not None:
-                    lines = old.read(CONFIG).decode("utf-8", "replace").splitlines()
-                    line = "; extruder_colour = " + ";".join(colors)
-                    at = next((i for i, l in enumerate(lines) if l.startswith("; extruder_colour = ")), None)
-                    if at is None:
-                        lines.append(line)
-                    else:
-                        lines[at] = line
-                    new.writestr(CONFIG, "\n".join(lines) + "\n")
+                    data = old.read(CONFIG)  # only that one line changes; the rest stays byte for byte
+                    line = ("; extruder_colour = " + ";".join(colors)).encode("utf-8")
+                    data, found = _COLOUR_LINE.subn(lambda _: line, data, count=1)
+                    if not found:
+                        data += (b"" if not data or data.endswith(b"\n") else b"\n") + line + b"\n"
+                    new.writestr(CONFIG, data)
                 else:
                     project3._copy_entry(old, new, info)
         shutil.copymode(source, temporary)

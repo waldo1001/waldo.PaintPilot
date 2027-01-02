@@ -491,6 +491,8 @@ function showNeed(what, text, retry, file = '', byItself = false) {
   need = { what, retry, from: box.open ? need.from : document.activeElement };
   box.querySelectorAll('[data-need]').forEach((e) => { e.hidden = e.dataset.need !== what; });
   $('needFile').textContent = file;
+  const older = what === 'prusaslicer' && /PrusaSlicer 2\.9|PAINTPILOT_SLICER2/.test(text || '');  // he chose 2.9 and it is not there
+  $('needSlicer').textContent = `This model needs PrusaSlicer ${older ? '2.9' : '3.0'}`; $('needWhy').lastChild.textContent = ` into a project that can hold paint. It is free.${older ? '' : ' Your own PrusaSlicer 2 can stay.'}`;
   $('needText').replaceChildren(...(what === 'claude' ? [] : linked(text)));  // for Claude Code the steps say it
   $('needKept').hidden = !retry;
   $('needAgain').textContent = what === 'claude' ? 'Start' : 'Try again';

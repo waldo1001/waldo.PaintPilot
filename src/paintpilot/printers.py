@@ -101,16 +101,18 @@ def _last_used(generation: int = 3) -> tuple[str | None, str | None]:
 
 
 def generation_for(wanted: str | int | None = None) -> int:
-    """Which PrusaSlicer a new project is for: the one asked for, else the last one here, else 3.0, or 2.9 when only that is installed."""
-    kept = library._read(library.FOLDER / "printer.json", {})
-    for wish in (wanted, kept.get("slicer")):
-        if wish in (2, 3):
-            return wish
-        if wish:
-            found = next((g for g, name in slicer.NAMES.items() if str(wish).strip() == name), None)
-            if found is None:
-                raise PaintError(f"There is no PrusaSlicer {wish!r} here; choose 3.0 or 2.9.")
-            return found
+    """Which PrusaSlicer a new project is for: the one asked for, else the last one here when it is still installed,
+    else 3.0, or 2.9 when only that is installed."""
+    if wanted in (2, 3):
+        return wanted
+    if wanted:
+        found = next((g for g, name in slicer.NAMES.items() if str(wanted).strip() == name), None)
+        if found is None:
+            raise PaintError(f"There is no PrusaSlicer {wanted!r} here; choose 3.0 or 2.9.")
+        return found
+    kept = next((g for g, name in slicer.NAMES.items() if library._read(library.FOLDER / "printer.json", {}).get("slicer") == name), None)
+    if kept and slicer.has(kept):
+        return kept
     return 2 if slicer.available2() and not slicer.available() else 3
 
 

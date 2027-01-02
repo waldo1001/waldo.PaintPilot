@@ -17,7 +17,7 @@ SETTINGS = (
 )
 
 
-def write_v2(path, parts, paint=None, transform="1 0 0 0 1 0 0 0 1 100 50 0", version=1, extra=None, extruders=None):
+def write_v2(path, parts, paint=None, transform="1 0 0 0 1 0 0 0 1 100 50 0", version=1, extra=None, extruders=None, kinds=None, settings=None):
     """One object as PrusaSlicer 2.9 writes it: all parts in one mesh, each with its range of triangles."""
     points, faces, volumes, first = [], [], "", 0
     for n, (v, t) in enumerate(parts):
@@ -25,7 +25,7 @@ def write_v2(path, parts, paint=None, transform="1 0 0 0 1 0 0 0 1 100 50 0", ve
         points.append(v)
         tool = f'<metadata type="volume" key="extruder" value="{extruders[n]}"/>' if extruders else ""
         volumes += (f'<volume firstid="{first}" lastid="{first + len(t) - 1}"><metadata type="volume" key="name" value="part{n}"/>'
-                    f'<metadata type="volume" key="volume_type" value="ModelPart"/>{tool}</volume>')
+                    f'<metadata type="volume" key="volume_type" value="{kinds[n] if kinds else 'ModelPart'}"/>{tool}</volume>')
         first += len(t)
     vertices, triangles = np.concatenate(points), np.concatenate(faces)
     rows = "".join(f'<vertex x="{a:.9g}" y="{b:.9g}" z="{c:.9g}"/>\n' for a, b, c in vertices)
@@ -38,7 +38,7 @@ def write_v2(path, parts, paint=None, transform="1 0 0 0 1 0 0 0 1 100 50 0", ve
              f'<triangles>\n{rows2}</triangles></mesh></object></resources><build><item objectid="1" transform="{transform}" printable="1"/></build></model>')
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("3D/3dmodel.model", model)
-        z.writestr("Metadata/Slic3r_PE.config", SETTINGS)
+        z.writestr("Metadata/Slic3r_PE.config", SETTINGS if settings is None else settings)
         z.writestr("Metadata/Slic3r_PE_model.config", f'<config><object id="1" instances_count="1"><metadata type="object" key="extruder" value="2"/>{volumes}</object></config>')
         z.writestr("Metadata/thumbnail.png", b"not really a picture" * 50)
     return str(path)
@@ -88,7 +88,7 @@ def test_only_the_paint_changes_on_save(tmp_path):
 
 
 def test_painting_version_and_colours_are_written(tmp_path):
-    path = write_v2(tmp_path / "a.3mf", [cube()], version=None)
+    path = write_v2(tmp_path / "a.3mf", [cube()], version=0)
     s = Session()
     s.open(path)
     s.fill_all(3)
@@ -118,6 +118,59 @@ def test_no_colour_mixes_in_a_2_9_project(tmp_path):
     assert [e["kind"] for e in s.info()["palette"]] == ["toolhead"] * 3
 
 
+def test_a_look_with_a_mix_lands_on_a_toolhead(tmp_path, open_mesh):
+    from paintpilot import library
+
+    first = open_mesh(cube(cells=2))
+    mix = first.define_mix([(1, 0.7), (2, 0.3)])["id"]
+    first.fill_all(mix)
+    first.name_thing("block", "medium", [1])
+    library.save_look(first, "Kit")
+    colours = ";".join(first.palette.colors)
+    second = Session()
+    second.open(write_v2(tmp_path / "a.3mf", [cube()], settings=f"; extruder_colour = {colours}\n; nozzle_diameter = {','.join(['0.4'] * first.palette.tools)}\n"))
+    told, _ = library.use_look(second, "Kit")
+    assert second.palette.mixes == [] and "block: colour 1" in told  # toolhead 1 has 70% of that mix
+
+
+def test_one_toolhead_with_an_empty_colour_in_quotes(tmp_path):
+    """As 2.9.8 writes it for a printer with one extruder."""
+    project = projects.read(write_v2(tmp_path / "a.3mf", [cube()], settings='; extruder_colour = ""\n; filament_colour = #FF8000\n; nozzle_diameter = 0.4\n'))
+    assert project.colors == ["#FF8000"]
+    s = Session()
+    s.open(project.path)
+    assert [e["kind"] for e in s.info()["palette"]] == ["toolhead"]
+
+
+def test_paint_of_a_modifier_stays(tmp_path):
+    path = write_v2(tmp_path / "a.3mf", [cube(), cube()], {0: "4", 15: "1C"}, kinds=["ModelPart", "ParameterModifier"])
+    before = raw(path)["3D/3dmodel.model"]
+    project = projects.read(path)
+    assert len(project.parts) == 1
+    projects.write(project, path, {p.volume_id: (p.paint, 1) for p in project.parts})
+    assert raw(path)["3D/3dmodel.model"] == before  # a save without a change: the same bytes, the modifier's paint too
+    s = Session()
+    s.open(path)
+    s.fill_all(2)
+    s.save()
+    model = raw(path)["3D/3dmodel.model"]
+    assert model.count(b'mmu_segmentation="1C"') == 1 and model.count(b'mmu_segmentation="8"') == 12
+    s.open(path)
+    s.fill_all(0)
+    s.save()
+    assert raw(path)["3D/3dmodel.model"].count(b"mmu_segmentation") == 1  # only the modifier's
+
+
+def test_changing_a_colour_changes_one_line_of_the_settings(tmp_path):
+    settings = "; bed_shape = 0x0,360x0\r\n; extruder_colour = #FF0000;#00FF00\r\n; notes = a\u2028b\x0cc\r\n; nozzle_diameter = 0.4,0.4\r\n"
+    path = write_v2(tmp_path / "a.3mf", [cube()], settings=settings)
+    s = Session()
+    s.open(path)
+    s.set_toolhead_color(2, "#ABCDEF")
+    s.save()
+    assert raw(path)["Metadata/Slic3r_PE.config"] == settings.replace("#00FF00", "#ABCDEF").encode("utf-8")
+
+
 def test_a_newer_painting_version_and_a_plain_3mf_are_refused(tmp_path):
     with pytest.raises(ValueError, match="newer"):
         projects.read(write_v2(tmp_path / "a.3mf", [cube()], {0: "4"}, version=2))
@@ -142,6 +195,7 @@ def test_choosing_the_slicer_for_a_new_project(some_printers, monkeypatch):
                                    for n in ("0.20mm BREAKAWAY FULL @XLIS 0.4", "0.20mm SPEED @XLIS 0.4")]}
 
     assert some_printers.options()["slicer"] == "3.0"
+    query3 = some_printers._query
     monkeypatch.setattr(some_printers, "_query", query)
     monkeypatch.setattr(some_printers, "LAST_USED2", some_printers.LAST_USED)
     told = some_printers.options(None, "2.9")
@@ -152,7 +206,16 @@ def test_choosing_the_slicer_for_a_new_project(some_printers, monkeypatch):
     monkeypatch.setattr(slicer, "create_project2", lambda *a: made.append(a))
     assert some_printers.create("a.stl", "a.3mf", old, slicer_version="2.9")["slicer"] == "2.9"
     assert made == [("a.stl", "a.3mf", old, "0.20mm SPEED @XLIS 0.4", "Generic PLA @XLIS", 1.0)]
+    monkeypatch.setattr(slicer, "available2", lambda: True)
     assert some_printers.options()["slicer"] == "2.9"  # remembered
+    monkeypatch.setattr(slicer, "available2", lambda: False)
+    monkeypatch.setattr(slicer, "available", lambda: True)
+    monkeypatch.setattr(some_printers, "_query", lambda *asked, generation=3: query3(*asked))
+    assert some_printers.options()["slicer"] == "3.0"  # 2.9 was removed meanwhile: the one that is here
+    monkeypatch.setattr(slicer, "available2", lambda: True)
+    monkeypatch.setattr(slicer, "available", lambda: False)
+    (some_printers.library.FOLDER / "printer.json").write_text('{"slicer": "3.0"}')
+    assert some_printers.generation_for() == 2  # and the other way round
     with pytest.raises(PaintError, match="3.0 or 2.9"):
         some_printers.options(None, "4.1")
 
@@ -223,3 +286,35 @@ def test_a_2_9_project_is_sliced_and_opened_by_2_9(tmp_path, monkeypatch):
     monkeypatch.setattr(slicer, "available2", lambda: False)
     with pytest.raises(slicer.ByHand, match="2.9 cannot be started"):
         slicer.show(path)
+
+
+def test_only_a_question_about_profiles_needs_them(tmp_path, monkeypatch):
+    """A program outside a Mac app, as on Windows and Linux: it slices, and says why it cannot make a project."""
+    program = tmp_path / "usr/bin/prusa-slicer"
+    monkeypatch.setattr(slicer, "has", lambda generation: True)
+    monkeypatch.setattr(slicer, "find2", lambda: str(program))
+    monkeypatch.setattr(slicer, "settings_folder2", lambda: str(tmp_path / "settings"))
+    monkeypatch.setattr(slicer.subprocess, "run", lambda command, **_: (open(command[-1], "w").write("T1\n"), type("Done", (), {"stdout": "", "stderr": "", "returncode": 0}))[1])
+    out = str(tmp_path / "a.gcode")
+    slicer.run(["--export-gcode", "a.3mf"], out, 5, 2)
+    assert open(out).read() == "T1\n"
+    for asks in (["--query-printer-models"], ["--printer-profile", "XL"]):
+        with pytest.raises(slicer.SlicerError, match="only works with the Mac app"):
+            slicer.run(asks, out, 5, 2)
+
+
+def test_the_profiles_follow_the_app(tmp_path):
+    import os
+
+    program = tmp_path / "PrusaSlicer.app/Contents/MacOS/PrusaSlicer"
+    source = tmp_path / "PrusaSlicer.app/Contents/Resources/profiles/PrusaResearch.ini"
+    source.parent.mkdir(parents=True)
+    source.write_text("[printer_model:XL5]\nvariants = 0.4; 0.6\n\n[printer_model:MK4S]\nvariants = 0.4\n")
+    settings = tmp_path / "settings"
+    settings.mkdir()
+    slicer._seed2(str(program), str(settings))
+    assert (settings / "PrusaSlicer.ini").read_text() == "[vendor:PrusaResearch]\nmodel:XL5 = 0.4; 0.6\nmodel:MK4S = 0.4\n"
+    source.write_text("[printer_model:COREONE]\nvariants = 0.4\n")  # another version of the app, built a month earlier
+    os.utime(source, (source.stat().st_atime - 30 * 86400, source.stat().st_mtime - 30 * 86400))
+    slicer._seed2(str(program), str(settings))
+    assert "COREONE" in (settings / "PrusaSlicer.ini").read_text() and (settings / "vendor/PrusaResearch.ini").read_text() == source.read_text()

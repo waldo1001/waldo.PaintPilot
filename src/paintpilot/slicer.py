@@ -234,7 +234,9 @@ def _seed2(program: str, settings: str) -> None:
         if target.is_file():
             return
         raise SlicerError(f"The printer profiles of PrusaSlicer 2.9 were not found at {source}. Making a project for 2.9 only works with the Mac app for now.")
-    if target.is_file() and target.stat().st_mtime >= source.stat().st_mtime:
+    # Which profiles our copy was made from. An update of the app can bring a file that is older than our copy.
+    stamp, told = Path(settings) / "paintpilot-profiles.txt", f"{source.stat().st_size} {source.stat().st_mtime_ns}"
+    if target.is_file() and stamp.is_file() and stamp.read_text(encoding="utf-8") == told:
         return
     target.parent.mkdir(parents=True, exist_ok=True)
     text = source.read_text(encoding="utf-8", errors="replace")
@@ -245,6 +247,7 @@ def _seed2(program: str, settings: str) -> None:
             rows.append(f"model:{model.group(1)} = {variants.group(1).strip()}")
     (Path(settings) / "PrusaSlicer.ini").write_text("[vendor:PrusaResearch]\n" + "\n".join(rows) + "\n", encoding="utf-8")
     shutil.copyfile(source, target)
+    stamp.write_text(told, encoding="utf-8")
 
 
 def run(arguments: list[str], output: str, timeout: float, generation: int = 3, flag: str = "-o") -> str:
@@ -257,7 +260,8 @@ def run(arguments: list[str], output: str, timeout: float, generation: int = 3, 
     else:
         command = [program, "--datadir", settings, *arguments, flag, output]
     os.makedirs(settings, exist_ok=True)
-    if generation == 2:
+    # Only a question about profiles needs them; a project has its settings inside, so slicing works without.
+    if generation == 2 and any(a.startswith("--query-") or a in ("--printer-profile", "--save") for a in arguments):
         _seed2(program, settings)
     if os.path.exists(output):
         os.unlink(output)
