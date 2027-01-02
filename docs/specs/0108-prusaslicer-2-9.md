@@ -222,8 +222,11 @@ mix), `cli.py`, `folders.py` and `__init__.py` (texts that said "PrusaSlicer 3.0
 
 **Deviations:** the order of D12 (see section 9).
 
+The second review, of commit `702fa72`, said LAND. The reviewer chose *PrusaSlicer 2.9 (not installed)* in the printer window of a
+browser and saw the heading "This model needs PrusaSlicer 2.9", without the sentence about PrusaSlicer 2.
+
 **Review:** the first review, of commit `0d447ae`, said FIX with eight findings. All were repaired, each with a test that fails without
-the repair: a project for one extruder was refused; the print check needed the Mac app; a remembered version that was removed locked the
+the repair, except the heading of the window (no test, seen in a browser) and the number of printers (a measurement): a project for one extruder was refused; the print check needed the Mac app; a remembered version that was removed locked the
 page; paint of a modifier was deleted on saving; changing a colour could change other lines of the settings; the profiles could stay old
 after an update; two tests did not assert what section 7 said; and the number of printers was 92, not 128.
 
@@ -239,6 +242,5 @@ after an update; two tests did not assert what section 7 said; and the number of
 - The page, in the browser of the session on a Mac, with a temporary data folder: the choice of version, the printers of 2.9, a project
   for the XL 5T Input Shaper made from a made-up knob, and the side panel without mixes.
 
-**Not tested:** the heading "This model needs PrusaSlicer 2.9" in a browser (the page itself never asks for a version that is not
-installed); *Open in PrusaSlicer* with a real window of 2.9; a print; Windows and Linux with a real 2.9; PrusaSlicer 2.7 and 2.8 as
+**Not tested:** *Open in PrusaSlicer* with a real window of 2.9; a print; Windows and Linux with a real 2.9; PrusaSlicer 2.7 and 2.8 as
 programs (only files they saved).
