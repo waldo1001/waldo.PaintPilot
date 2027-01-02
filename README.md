@@ -20,7 +20,7 @@ and nobody has used it there yet. It slices, but **nothing was printed with it y
 
 ## Install and start
 
-**On Windows, the short way:** download [PaintPilot.bat](https://github.com/waldo1001/waldo.PaintPilot/releases/download/v0.2.0/PaintPilot.bat) and double-click it. It installs uv when that is missing, after asking, and starts PaintPilot. Windows may warn about a downloaded file: choose
+**On Windows, the short way:** download [PaintPilot.bat](https://github.com/waldo1001/waldo.PaintPilot/releases/download/v0.3.0/PaintPilot.bat) and double-click it. It installs uv when that is missing, after asking, and starts PaintPilot. Windows may warn about a downloaded file: choose
 *More info*, *Run anyway*. You still need steps 2 and 3 for the chat and for STL files.
 
 You need Windows, Linux, or a Mac with Apple silicon (M1 or newer). On an Intel Mac it cannot be installed: a library it needs has no version for it.
@@ -35,18 +35,20 @@ You need Windows, Linux, or a Mac with Apple silicon (M1 or newer). On an Intel 
    This says what is missing:
 
    ```
-   uvx --from https://github.com/waldo1001/waldo.PaintPilot/releases/download/v0.2.0/paintpilot-0.2.0-py3-none-any.whl paintpilot check
+   uvx paintpilot check
    ```
 
 4. Start it:
 
 ```
-uvx --from https://github.com/waldo1001/waldo.PaintPilot/releases/download/v0.2.0/paintpilot-0.2.0-py3-none-any.whl paintpilot app
+uvx paintpilot app
 ```
+
+For a newer version later: `uvx paintpilot@latest app`
 
 Your browser opens with PaintPilot. Press *Try it with a treasure chest* first. The first start downloads about 100 MB of Python and libraries, which take about 600 MB on disk. Stop it with Ctrl+C.
 
-For the newest code instead of the release, put `git+https://github.com/waldo1001/waldo.PaintPilot` in the place of the address (this needs git).
+For the newest code instead of the release, use `uvx --from git+https://github.com/waldo1001/waldo.PaintPilot paintpilot app` (this needs git).
 
 **To change PaintPilot itself:** clone this repository, `uv sync`, and `uv run paintpilot app`.
 
@@ -65,7 +67,7 @@ It takes about 1.5 GB. PaintPilot finds it by itself; a PrusaSlicer 2 that you h
 The same tools are an MCP server. For Claude Code, from every folder:
 
 ```
-claude mcp add --scope user paintpilot -- uvx --from https://github.com/waldo1001/waldo.PaintPilot/releases/download/v0.2.0/paintpilot-0.2.0-py3-none-any.whl paintpilot mcp
+claude mcp add --scope user paintpilot -- uvx paintpilot mcp
 ```
 
 In a clone of this repository, [.mcp.json](.mcp.json) already describes it.
