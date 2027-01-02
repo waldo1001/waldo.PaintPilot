@@ -1,6 +1,6 @@
 # PaintPilot
 
-Paint 3D models for multicolour printing by saying what you want, inside a PrusaSlicer 3.0 project.
+Paint 3D models for multicolour printing by saying what you want, inside a PrusaSlicer project (3.0, or 2.9 without colour mixes).
 
     uvx paintpilot app
 
