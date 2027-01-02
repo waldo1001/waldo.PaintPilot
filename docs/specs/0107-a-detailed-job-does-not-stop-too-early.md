@@ -58,7 +58,7 @@ So there are two causes, and each ends the job after a round in which the AI did
 
 The page then shows, for example, `Looked at 0% up close, 0.0% has no paint`, without a reason and without *Finish in detail*.
 
-With a trial of section 5, outside the repository, on the same cases: the rows 1 and 2 end after 5 rounds with the button, the blocks in four colours give `left` None, 16, 7, 0, and the narrower close-ups 6, 27, 18, 9, 0. Row 4 was not run again with the trial.
+With a trial of section 5, outside the repository, on the same cases: the rows 1 and 2 end after 5 rounds with the button, the blocks in four colours give `left` None, 16, 7, 0, and the narrower close-ups 6, 27, 18, 9, 0. Row 4 gives None, 75, 66, 57, 48: it ends after 5 rounds at 62.0%, with the button.
 
 ## 5. Contract
 
