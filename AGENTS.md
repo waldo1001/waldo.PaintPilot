@@ -1,6 +1,6 @@
 # PaintPilot: how to work in this repository
 
-For people and agents. PaintPilot paints 3D models for multimaterial printing, inside a PrusaSlicer 3.0 project, by chatting with an AI.
+For people and agents. PaintPilot paints 3D models for multimaterial printing, inside a PrusaSlicer project (3.0, or 2.9 without colour mixes), by chatting with an AI.
 It is a Python package that runs on the user's own computer and shows itself in the browser. [README.md](README.md) says what it does and
 which file does what.
 
@@ -59,7 +59,7 @@ A fix that needs a new choice is not a fix: it needs a spec.
 uv sync
 uv run ruff check .
 uv run pytest -m "not slicer" -n auto   # no PrusaSlicer needed, one worker per core; this is what CI runs, on macOS, Windows and Linux
-uv run pytest                        # also with the PrusaSlicer 3.0 beta, when it is installed
+uv run pytest                        # also with the PrusaSlicer 3.0 beta and 2.9, when they are installed
 uv run python tools/check_text.py    # dashes, personal paths, models, secrets
 uv run python tools/check_specs.py   # the specs are complete
 uv run python tools/case.py CASE.zip # scores the checks against a learning case that you saved in the app (D21)

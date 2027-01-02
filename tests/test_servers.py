@@ -257,7 +257,7 @@ def test_not_in_recent(tmp_path):
 def test_the_example_texts():
     page = (web.STATIC / "index.html").read_text(encoding="utf-8")
     script = (web.STATIC / "app.js").read_text(encoding="utf-8")
-    for text in ("Try it with a treasure chest", "Open your own model...", "STL, OBJ or a PrusaSlicer 3.0 project", NO_PRINT):
+    for text in ("Try it with a treasure chest", "Open your own model...", "STL, OBJ or a PrusaSlicer project", NO_PRINT):
         assert text in page, text
     for text in ("Recorded: with Claude this took ", "That is how it works. Open your own model, or go on with this one.",
                  "Example: treasure chest", "The example has no printer settings"):

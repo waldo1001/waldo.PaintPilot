@@ -154,9 +154,9 @@ def difference(got: np.ndarray, wanted: np.ndarray) -> list[str]:
     return words
 
 
-def match(colors: list[str], wanted: str, count: int = 5) -> dict:
-    """The toolheads and mixes that come closest to a colour, best first."""
-    options = [((t, 1.0),) for t in range(1, len(colors) + 1)] + recipes(len(colors))
+def match(colors: list[str], wanted: str, count: int = 5, mixes: bool = True) -> dict:
+    """The toolheads and mixes that come closest to a colour, best first. Without ``mixes`` only toolheads."""
+    options = [((t, 1.0),) for t in range(1, len(colors) + 1)] + (recipes(len(colors)) if mixes else [])
     exact = look_up(colors, options[len(colors):])
     shown = [colors[o[0][0] - 1] if len(o) == 1 else color_of(colors, o) for o in options]
     target, every, loaded = lab([wanted])[0], lab(shown), lab(colors)

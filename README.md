@@ -2,7 +2,7 @@
 
 PaintPilot lets an AI paint your multimaterial model. You say "paint the eye sockets black" or
 "paint it like this picture"; Claude looks at rendered views of the model, picks spots, and paints them
-with a smart fill, brush or lasso. The result is a normal PrusaSlicer 3.0 project: you open it,
+with a smart fill, brush or lasso. The result is a normal PrusaSlicer project, for 3.0 or for the stable 2.9: you open it,
 change what you like with PrusaSlicer's own paint tools, slice and print.
 
 It works for every Prusa printer that can change filament, from an MMU3 to an XL, and also handles **colour mixes** (PrusaSlicer 3.0's
@@ -14,7 +14,7 @@ virtual extruders, two or three filaments in alternating layers).
 
 **[See it work in your browser](https://waldo1001.github.io/waldo.PaintPilot/)**, nothing to install.
 
-**This is a preview.** It works with **PrusaSlicer 3.0.0-beta1**. It was made and used on macOS; on Windows and Linux only the automatic tests ran,
+**This is a preview.** It works with **PrusaSlicer 3.0.0-beta1**, and with **PrusaSlicer 2.9** without colour mixes. It was made and used on macOS; on Windows and Linux only the automatic tests ran,
 and nobody has used it there yet. It slices, but **nothing was printed with it yet**.
 [What was tested](docs/TESTED.md) is honest about the rest.
 
@@ -30,6 +30,8 @@ You need Windows, Linux, or a Mac with Apple silicon (M1 or newer). On an Intel 
 3. For STL files, mixes and the print check: install [PrusaSlicer 3.0.0-beta1](https://github.com/prusa3d/PrusaSlicer/releases/tag/version_3.0.0-beta1).
    On a Mac drag it to Applications; on Windows extract the zip in Downloads. Another place: set `PAINTPILOT_SLICER` to the program file.
    On Linux it is a Flatpak, see [below](#prusaslicer-30-on-linux).
+   Or use the stable [PrusaSlicer 2.9](https://github.com/prusa3d/PrusaSlicer/releases): you then paint with the loaded filaments only, without mixes.
+   On a Mac it is found in Applications; on Windows and Linux set `PAINTPILOT_SLICER2` to the program file, and open a project that 2.9 saved.
    This says what is missing:
 
    ```
@@ -73,7 +75,7 @@ Everything runs on your computer. Pictures of the model go to Claude, as with an
 ## Paint by chatting, beside the model
 
 Start it as above, with or without the path of a project. In a clone on a Mac you can also double-click [PaintPilot.command](PaintPilot.command). The model opens in your
-browser with a chat next to it. You can open an STL, an OBJ or a PrusaSlicer 3.0 project. Or give the file on the command line: `paintpilot app model.stl`. The chat needs
+browser with a chat next to it. You can open an STL, an OBJ or a PrusaSlicer project (3.0 or 2.9). Or give the file on the command line: `paintpilot app model.stl`. The chat needs
 [Claude Code](https://code.claude.com/docs). When something is missing, a window says so at the moment you need it and keeps your message;
 *What does PaintPilot need?* on the start screen lists it beforehand.
 
@@ -82,7 +84,8 @@ browser with a chat next to it. You can open an STL, an OBJ or a PrusaSlicer 3.0
 - A model file has no place for colours. For `skull.stl` PaintPilot makes `skull-painted.3mf` beside it, and the paint goes there. You
   choose the printer, layer height and filament; it starts with what you used last. The STL never changes, and opening it again opens that
   project. All Prusa printers that can change filament are listed: XL, CORE One INDX, and the ones with an MMU. For another nozzle or your own
-  profile, make the project in PrusaSlicer 3.0 and open that.
+  profile, make the project in PrusaSlicer and open that. With both 3.0 and 2.9 installed you choose in the same window which one
+  the project is for; a project stays what it is.
 - Say what you want in your own words: "make the belt dark brown", "a bit lighter", "what would you do with the straps?".
 - **Click on the model to mark a spot**, then say "this should be green too" or only "correct this". You can mark up to eight spots.
 - Name any colour. PaintPilot looks up which filament or mix comes closest, with the colours PrusaSlicer itself shows, and says so when
@@ -99,7 +102,7 @@ browser with a chat next to it. You can open an STL, an OBJ or a PrusaSlicer 3.0
 - *Take this back* puts the model back as it was before that message, later changes included. Nothing is written to the file until you press *Save*.
 - *Before / after* puts a line over the model that you can drag: the old paint left, the new paint right. Compare with your last
   message, an earlier one, or the file as you opened it.
-- *Open in PrusaSlicer* saves the paint and opens the project in PrusaSlicer 3.0 (macOS). It uses File, Open project there, so keep your
+- *Open in PrusaSlicer* saves the paint and opens the project in PrusaSlicer 3.0 (macOS; a 2.9 project opens in 2.9). It uses File, Open project there, so keep your
   hands off the keyboard for two seconds. macOS asks once whether the program that started PaintPilot, such as Terminal, may do that
   (Accessibility). An older copy of the model that is open stays in its own tab: close it, and do not save from it.
   On Windows and Linux, and on a Mac when this does not work, the button saves the paint and the page shows what to do: copy the path,
@@ -179,6 +182,7 @@ yourself when the model is not yours to share. `uv run python tools/case.py CASE
   leaks at 30 degrees; use a smaller angle, a reach limit, or the lasso.
 - On-screen colours of mixes are the ones PrusaSlicer shows (an estimate when it is not installed). Plastic can look different. Print a small test piece before you rely on one.
 - PrusaSlicer 3.0 cannot open 2.x projects. `import_v2_paint` copies the paint when the mesh is the same.
+- In a PrusaSlicer 2.9 project there are no colour mixes and no colour changes during the print: 2.9 cannot mix, and PaintPilot only writes changes into 3.0 projects.
 - The 3.0 file format belongs to a beta and can change. Run `uv run pytest -m slicer` after an update.
 
 ## How it is built
@@ -186,7 +190,8 @@ yourself when the model is not yours to share. `uv run python tools/case.py CASE
 | File | Does |
 |---|---|
 | [codec.py](src/paintpilot/codec.py) | paint strings to split trees and back |
-| [project3.py](src/paintpilot/project3.py), [project2.py](src/paintpilot/project2.py) | 3.0 reader and writer, 2.x reader |
+| [project3.py](src/paintpilot/project3.py), [project2.py](src/paintpilot/project2.py) | 3.0 reader and writer, 2.x reader and writer |
+| [projects.py](src/paintpilot/projects.py) | which of the two a file is |
 | [kernels.py](src/paintpilot/kernels.py), [paint.py](src/paintpilot/paint.py), [mesh.py](src/paintpilot/mesh.py) | fills, brush, lasso, triangle splitting |
 | [parts.py](src/paintpilot/parts.py), [parttools.py](src/paintpilot/parttools.py) | finding parts, painting by part |
 | [hollows.py](src/paintpilot/hollows.py) | finding holes |
@@ -208,7 +213,7 @@ yourself when the model is not yours to share. `uv run python tools/case.py CASE
 | [printers.py](src/paintpilot/printers.py) | the printers PrusaSlicer knows, and the choice for a new project |
 | [strip.py](src/paintpilot/strip.py) | the colour test |
 | [mixing.py](src/paintpilot/mixing.py) | which mix comes closest to a colour, asked from PrusaSlicer |
-| [slicer.py](src/paintpilot/slicer.py) | PrusaSlicer 3.0 on the command line, with its own settings folder |
+| [slicer.py](src/paintpilot/slicer.py) | PrusaSlicer 3.0 and 2.9 on the command line, each with its own settings folder |
 | [check.py](src/paintpilot/check.py) | what is installed, what is missing and what to do about it |
 
 PaintPilot keeps its own data in `~/Library/Application Support/PaintPilot` on macOS; `PAINTPILOT_DATA` names another folder.

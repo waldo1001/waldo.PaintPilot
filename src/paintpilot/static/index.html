@@ -104,13 +104,13 @@
   <div id="start" hidden>
     <div id="welcome"><h1>PaintPilot</h1><p>Paint a 3D model for multicolour printing by saying what you want.</p>
       <button class="main" id="example">Try it with a treasure chest</button>
-      <button id="openFirst">Open your own model...<small>STL, OBJ or a PrusaSlicer 3.0 project</small></button><div id="missing"></div>
+      <button id="openFirst">Open your own model...<small>STL, OBJ or a PrusaSlicer project</small></button><div id="missing"></div>
       <h2 id="recentTitle" hidden>Go on with</h2><div id="recent"></div></div>
     <div id="foot"><button id="what" aria-expanded="false" aria-controls="needList">What does PaintPilot need?</button><div id="needList" hidden></div>
       <template id="notFound"><b>not found</b></template><template id="stillMissing">Still not found.</template>
       <template id="signedOut"><b>not signed in</b></template><template id="setUp"><button>Set up the chat</button></template></div></div>
   <div id="printerBox" role="dialog" aria-labelledby="printerTitle" hidden><h1 id="printerTitle">Which printer is this for?</h1><p>For <b id="printerFile"></b>. You can change filaments later in PrusaSlicer.</p>
-    <label>Printer <select id="printer"></select></label><label>Layers <select id="layer"></select></label><label>Filament <select id="spool"></select></label>
+    <label>For <select id="slicerKind" title="PrusaSlicer 2.9 is the stable one; it changes colour but cannot mix colours"></select></label><label>Printer <select id="printer"></select></label><label>Layers <select id="layer"></select></label><label>Filament <select id="spool"></select></label>
     <p>Only printers that can change filament are listed. For another nozzle or your own profile, make the project in PrusaSlicer and open that.</p>
     <div class="row"><button id="printerCancel">Cancel</button><button id="printerGo">Start painting</button></div></div>
   <div id="browseBox" role="dialog" aria-labelledby="browseTitle" hidden><h1 id="browseTitle">Open a model</h1>
@@ -121,7 +121,7 @@
     <div class="row"><button id="browseCancel">Cancel</button></div></div>
   <div id="handBox" role="dialog" aria-labelledby="handTitle" hidden><h1 id="handTitle">Open it in PrusaSlicer 3.0</h1>
     <p id="handSaved">The paint is saved.</p><p id="handTrouble"></p>
-    <ol><li>Copy the path.</li><li>In PrusaSlicer 3.0, choose File, Open project.</li><li id="handLast"></li></ol>
+    <ol><li>Copy the path.</li><li id="handWhere">In PrusaSlicer 3.0, choose File, Open project.</li><li id="handLast"></li></ol>
     <p id="handLook" hidden>Only look there: do not slice, export or save. Make the G-code in the Print tab.</p>
     <input type="text" id="handPath" aria-label="Path of the project" readonly spellcheck="false">
     <div class="row"><button id="handCopy">Copy the path</button><button id="handShow">Show in folder</button><button id="handClose">Close</button></div>
@@ -130,7 +130,7 @@
 <aside>
   <section id="top">
     <div class="row"><h1>PaintPilot</h1><button id="open">Open...</button><button id="undo">Undo</button><button id="redo">Redo</button><button id="save">Save</button></div>
-    <div class="row" id="out"><button id="compare" aria-pressed="false" title="Slide between the old and the new paint">Before / after</button><button id="slicer" title="Saves the paint, then opens the model in PrusaSlicer 3.0">Open in PrusaSlicer</button></div>
+    <div class="row" id="out"><button id="compare" aria-pressed="false" title="Slide between the old and the new paint">Before / after</button><button id="slicer" title="Saves the paint, then opens the model in the PrusaSlicer it was made for">Open in PrusaSlicer</button></div>
     <div id="file">Waiting for a project...</div><div id="strip" title="Squares are filaments, circles are mixes"></div>
   </section>
   <nav id="tabs"><button data-page="chat" hidden>Chat</button><button data-page="hand">By hand, colours</button><button data-page="print">Print</button></nav>
@@ -151,7 +151,7 @@
       <div class="row" style="margin-top:10px"><button id="follow" aria-pressed="false">Follow AI</button></div>
     </section>
     <section><h2>Paint with</h2><div id="palette"></div></section>
-    <section><h2>Mix a colour</h2>
+    <section><h2 id="mixTitle">Mix a colour</h2>
       <div class="row"><input type="color" id="wanted" value="#7A4A2B" aria-label="Wanted colour"><button id="match">Find the best mix</button></div><div id="recipes"></div>
     </section>
     <section><h2>My filaments</h2><div class="row" style="flex-wrap:nowrap"><input type="color" id="spoolColor" value="#2F6B3A" aria-label="Filament colour"><input type="text" id="spoolName" placeholder="Prusament Jungle Green" aria-label="Filament name"><button id="addSpool">Add</button></div><div id="spools"></div></section>

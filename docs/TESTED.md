@@ -1,11 +1,13 @@
 # What was tested, and what was not
 
-Tested with **PrusaSlicer 3.0.0-beta1**. Times are from a Mac with Apple silicon.
+Tested with **PrusaSlicer 3.0.0-beta1** and, where it says so, **PrusaSlicer 2.9.8**. Times are from a Mac with Apple silicon.
 
 | What | Result |
 |---|---|
 | Reading and writing a project | The paint of real projects with up to 2 million triangles comes back exactly |
 | Slicing painted, mixed projects | Works for XL 2T, XL+ 5T, CORE One INDX 8T, MK4S MMU3 and CORE One L MMU3 (a small cube) |
+| PrusaSlicer 2.9 projects (spec 0108): 121 projects of other people, saved by 2.7.1 to 2.9.4 | All open. A save without a change gives the same bytes; after painting one part, the other parts keep their paint. A painted figure of 328,000 triangles, opened and exported again by 2.9.8, kept its paint exactly |
+| Making a 2.9 project from an STL, painting it in two colours and slicing it, with PrusaSlicer 2.9.8 on a Mac | Works for MK4S MMU3, MK3S+ MMU3, CORE One MMU3, CORE One INDX 4T, XL 2T and XL 5T (a small model). Not tried: *Open in PrusaSlicer* with the window of 2.9, Windows, Linux |
 | **Printing** | **Nothing was printed yet.** Colours on the screen are PrusaSlicer's prediction |
 | Opening an STL of 57 MB | 15 s |
 | A learning case (spec 0093), on the made-up chest (9,316 triangles): in headless Chromium on a Mac one strap was painted wrong by hand, marked in the chat and repaired by a stand-in for Claude Code, then saved | A case of 0.1 MB; both refusals and *Show in folder* work (the file manager itself was replaced in the test). `tools/case.py`: 1 of 1 mark counts, 1646 mm2 repaired; only the tour lists the spot (26 s on a computer that was also busy with other work). **No case of a real model has been made or scored** |
@@ -43,6 +45,8 @@ Tested with **PrusaSlicer 3.0.0-beta1**. Times are from a Mac with Apple silicon
 - The check after a message does not notice a whole thing that was forgotten.
 - More colour borders mean more printing time. Streaks on the coat of a large figure added 4 hours to 20.
 - The 3.0 file format belongs to a beta. A new version of PrusaSlicer can break PaintPilot.
+- A PrusaSlicer 2.9 project has no colour mixes and no colour changes during the print. PrusaSlicer 2.9 is only found by itself on a Mac, and a 2.9 project can only be made from an STL there.
+- `paintpilot check` and *What does PaintPilot need?* only look for PrusaSlicer 3.0, also when you use 2.9.
 - *Looked at N% up close* counts what was in a picture of at most 20 mm wide, or a fifth of a large model. It does not say that the paint there is good, and surface that was painted after its picture was made still counts. N is a share of the surface that one of 242 directions can see.
 - A removed mix frees its number, and a new mix can take it. Undo then brings the old mix back in place of the new one. Redo returns the new one, but it is lost when something is painted first.
 - After such a reuse, undoing by hand to before the removal and then pressing *Take this back* on a later message can show old paint in the colour of the new mix.

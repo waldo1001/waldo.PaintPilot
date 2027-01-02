@@ -7,6 +7,8 @@ import re
 import numpy as np
 
 MAX_COMPONENTS = 3
+NO_MIXES = ("This project is for PrusaSlicer 2.9, which cannot mix colours: paint with the toolheads. "
+            "For mixes, make the project for PrusaSlicer 3.0.")
 _FLOOR = 0.002
 
 
@@ -40,7 +42,8 @@ def blend(colors: list[str], ratios: list[float]) -> str:
 
 
 class Palette:
-    def __init__(self, colors: list[str], filaments: list[str], mixes: list[dict], later: list[dict] | None = None):
+    def __init__(self, colors: list[str], filaments: list[str], mixes: list[dict], later: list[dict] | None = None, can_mix: bool = True):
+        self.can_mix = can_mix  # PrusaSlicer 2.x only changes colour, it does not mix
         self.colors = list(colors)
         self.filaments = list(filaments) + [""] * (len(colors) - len(filaments))
         self.mixes = [dict(m) for m in mixes]
@@ -91,6 +94,8 @@ class Palette:
 
     def define_mix(self, components: list[tuple[int, float]], color: str | None = None, mix_id: int | None = None) -> int:
         """Add a blend, or replace the one with ``mix_id``. Ratios are rounded to whole percents."""
+        if not self.can_mix:
+            raise ValueError(NO_MIXES)
         if not 2 <= len(components) <= MAX_COMPONENTS:
             raise ValueError(f"a mix needs 2 to {MAX_COMPONENTS} toolheads")
         tools = [int(t) for t, _ in components]

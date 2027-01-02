@@ -23,7 +23,7 @@ def look(path: str | None = None) -> dict:
     try:
         if not stat.S_ISDIR(os.stat(full).st_mode):
             if os.path.splitext(full)[1].lower() not in KINDS:
-                raise PaintError("Choose an STL, an OBJ or a PrusaSlicer 3.0 project (3MF).")
+                raise PaintError("Choose an STL, an OBJ or a PrusaSlicer project (3MF).")
             return {"file": full}
         with os.scandir(full) as inside:
             entries = list(inside)

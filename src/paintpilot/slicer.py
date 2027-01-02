@@ -1,7 +1,10 @@
-"""PrusaSlicer 3.0 on the command line: make a project from a mesh, and slice as a check.
+"""PrusaSlicer on the command line: make a project from a mesh, and slice as a check.
 
 Runs without a window and with its own settings folder, so it never touches the user's settings
 or a PrusaSlicer window that is open.
+
+Two programs are known, by generation: 3 is PrusaSlicer 3.0, 2 is the stable 2.9, which has no colour mixes. A project
+is always handled by the program of its own kind. 2.9 is only looked for on a Mac; elsewhere PAINTPILOT_SLICER2 names it.
 """
 
 from __future__ import annotations
@@ -17,11 +20,14 @@ import sys
 import tempfile
 import time
 import uuid
+import zipfile
 from collections.abc import Iterable
 from pathlib import Path
 
 APPLICATIONS = "/Applications"
 PAGE = "https://github.com/prusa3d/PrusaSlicer/releases/tag/version_3.0.0-beta1"
+PAGE2 = "https://github.com/prusa3d/PrusaSlicer/releases/tag/version_2.9.8"
+NAMES = {3: "3.0", 2: "2.9"}
 STAGES = {"alpha": 0, "beta": 1, "rc": 2, None: 3}
 WORK = 0.8  # processor seconds in the window that mean it is loading; idle it uses about 0.03 a second
 XL5 = "Prusa XL 5T 0.4, 0.4, 0.4, 0.4, 0.4"
@@ -124,22 +130,69 @@ def find() -> str | None:
     return max(_installed(), default=(None, None))[1]
 
 
+def _cache(name: str) -> str:
+    if sys.platform == "darwin":
+        return str(Path.home() / "Library" / "Caches" / "paintpilot" / name)
+    if sys.platform == "win32":
+        return str(Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "PaintPilot" / name)
+    return str(Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "paintpilot" / name)
+
+
 def settings_folder() -> str:
     """Our own settings folder for PrusaSlicer, never the user's."""
-    if own := os.environ.get("PAINTPILOT_SLICER_DATA"):
-        return own
-    if sys.platform == "darwin":
-        return str(Path.home() / "Library" / "Caches" / "paintpilot" / "slicer")
-    if sys.platform == "win32":
-        return str(Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "PaintPilot" / "slicer")
-    return str(Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "paintpilot" / "slicer")
+    return os.environ.get("PAINTPILOT_SLICER_DATA") or _cache("slicer")
 
 
-def available() -> bool:
-    program = find()
+def _can_run(program: str | None) -> bool:
     if program and _is_flatpak(program):
         return bool(shutil.which("flatpak"))
     return bool(program) and _may_run(program)
+
+
+def available() -> bool:
+    return _can_run(find())
+
+
+# PrusaSlicer 2.9, the stable one, beside 3.0. Each function has the name of the one for 3.0 with a 2 behind it.
+
+def find2() -> str | None:
+    """The program of PrusaSlicer 2.9. It is only looked for on a Mac; elsewhere PAINTPILOT_SLICER2 names it."""
+    if own := os.environ.get("PAINTPILOT_SLICER2"):
+        return own
+    found = _mac_apps() if sys.platform == "darwin" else []
+    return max(((key, program) for text, program in found if (key := _version(text)) and key[:2] == (2, 9) and _may_run(program)), default=(None, None))[1]
+
+
+def settings_folder2() -> str:
+    """Our own settings folder for PrusaSlicer 2.9, apart from the one for 3.0."""
+    return os.environ.get("PAINTPILOT_SLICER2_DATA") or _cache("slicer2")
+
+
+def available2() -> bool:
+    return _can_run(find2())
+
+
+def missing2() -> str:
+    if own := os.environ.get("PAINTPILOT_SLICER2"):
+        return f"PAINTPILOT_SLICER2 says {own}, but there is no program there."
+    if sys.platform == "darwin":
+        return f"PrusaSlicer 2.9 was not found. Get the dmg from {PAGE2} and drag it to Applications."
+    return "PrusaSlicer 2.9 is only looked for on a Mac for now. Set PAINTPILOT_SLICER2 to the program of PrusaSlicer 2.9."
+
+
+def has(generation: int) -> bool:
+    return available() if generation == 3 else available2()
+
+
+def why_not(generation: int) -> str:
+    return missing() if generation == 3 else missing2()
+
+
+def generation_of(project: str) -> int:
+    """3 for a PrusaSlicer 3.0 project, 2 for a 2.x project."""
+    from . import projects
+
+    return projects.generation(project) or 3
 
 
 def missing() -> str:
@@ -153,7 +206,7 @@ def missing() -> str:
     return f"PrusaSlicer 3.0 was not found. On Linux it is a Flatpak: how to install it is in {HOW_ON_LINUX} Or set PAINTPILOT_SLICER to another PrusaSlicer 3.0 program."
 
 
-def _in_flatpak(program: str, settings: str, arguments: list[str], output: str) -> list[str]:
+def _in_flatpak(program: str, settings: str, arguments: list[str], output: str, flag: str = "-o") -> list[str]:
     """The command for a Flatpak. It sees the home folder only, so it gets the folders of the files of this run, and no network."""
     settings, output = os.path.abspath(settings), os.path.abspath(output)
     is_file = [not a.startswith("-") and a.lower().endswith((".stl", ".obj", ".3mf")) for a in arguments]
@@ -166,18 +219,46 @@ def _in_flatpak(program: str, settings: str, arguments: list[str], output: str) 
             raise SlicerError(f'The Flatpak of PrusaSlicer cannot open files in {folder}, because of the ":" in the name. Move the file to your home folder.')
     *start, app = program.split()
     shared = [f"--filesystem={folder}" for folder in folders]
-    return [*start, "--die-with-parent", "--unshare=network", *shared, app, "--datadir", settings, *arguments, "-o", output]
+    return [*start, "--die-with-parent", "--unshare=network", *shared, app, "--datadir", settings, *arguments, flag, output]
 
 
-def run(arguments: list[str], output: str, timeout: float) -> str:
-    if not available():
-        raise SlicerError(missing())
-    program, settings = find(), settings_folder()
+def _seed2(program: str, settings: str) -> None:
+    """Give PrusaSlicer 2.9 a settings folder of our own with every Prusa printer switched on.
+
+    Unlike 3.0 it knows no printer until one is chosen in its first-run window, and that choice lives in the settings
+    folder. The profiles are the ones that come inside the program.
+    """
+    source = Path(program).parents[1] / "Resources" / "profiles" / "PrusaResearch.ini"  # where a Mac app has them
+    target = Path(settings) / "vendor" / "PrusaResearch.ini"
+    if not source.is_file():
+        if target.is_file():
+            return
+        raise SlicerError(f"The printer profiles of PrusaSlicer 2.9 were not found at {source}. Making a project for 2.9 only works with the Mac app for now.")
+    if target.is_file() and target.stat().st_mtime >= source.stat().st_mtime:
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    text = source.read_text(encoding="utf-8", errors="replace")
+    rows = []
+    for model in re.finditer(r"^\[printer_model:([^\]]+)\]\n(.*?)(?=^\[|\Z)", text, re.M | re.S):
+        variants = re.search(r"^variants\s*=\s*(.*)$", model.group(2), re.M)
+        if variants:
+            rows.append(f"model:{model.group(1)} = {variants.group(1).strip()}")
+    (Path(settings) / "PrusaSlicer.ini").write_text("[vendor:PrusaResearch]\n" + "\n".join(rows) + "\n", encoding="utf-8")
+    shutil.copyfile(source, target)
+
+
+def run(arguments: list[str], output: str, timeout: float, generation: int = 3, flag: str = "-o") -> str:
+    """Run PrusaSlicer without a window. ``output`` is the file it has to leave behind, named to it with ``flag``."""
+    if not has(generation):
+        raise SlicerError(why_not(generation))
+    program, settings = (find(), settings_folder()) if generation == 3 else (find2(), settings_folder2())
     if _is_flatpak(program):
-        command = _in_flatpak(program, settings, arguments, output)
+        command = _in_flatpak(program, settings, arguments, output, flag) if flag != "-o" else _in_flatpak(program, settings, arguments, output)
     else:
-        command = [program, "--datadir", settings, *arguments, "-o", output]
+        command = [program, "--datadir", settings, *arguments, flag, output]
     os.makedirs(settings, exist_ok=True)
+    if generation == 2:
+        _seed2(program, settings)
     if os.path.exists(output):
         os.unlink(output)
     done = subprocess.run(
@@ -185,7 +266,9 @@ def run(arguments: list[str], output: str, timeout: float) -> str:
         capture_output=True, encoding="utf-8", errors="replace", timeout=timeout, stdin=subprocess.DEVNULL,
     )
     log = done.stdout + done.stderr
-    if done.returncode or not os.path.exists(output):
+    # 2.9 answers a question about its profiles with an error code, also when the answer is there
+    asked = generation == 2 and any(a.startswith("--query-") for a in arguments)
+    if (done.returncode and not asked) or not os.path.exists(output):
         lines = [l for l in log.splitlines() if "[info]" not in l and "bed" not in l.lower() and "dconf" not in l]
         raise SlicerError("PrusaSlicer failed: " + " | ".join(lines[-6:]))
     return log
@@ -230,9 +313,10 @@ def put_new(source: str, folder: str, names: Iterable[str]) -> str:
             os.unlink(temporary)
 
 
-def _window() -> tuple[int, float] | None:
-    """Process number and used processor seconds of an open PrusaSlicer 3.0 window. Our own runs have arguments."""
-    program = find()
+def _window(program: str | None = None) -> tuple[int, float] | None:
+    """Process number and used processor seconds of an open PrusaSlicer window: of 3.0, or of the program given.
+    Our own runs have arguments."""
+    program = program or find()
     if not program:
         return None
     rows = subprocess.run(["ps", "-axww", "-o", "pid=,time=,command="], capture_output=True, text=True).stdout.splitlines()
@@ -333,6 +417,15 @@ def show(project: str) -> dict:
     """
     if sys.platform != "darwin":
         raise ByHand("")
+    if generation_of(project) == 2:  # the stable program takes a file that macOS hands to it, as a project
+        if not available2():
+            raise ByHand("PrusaSlicer 2.9 cannot be started from here.")
+        started = _window(find2()) is None
+        try:
+            subprocess.run(["open", "-a", find2().split("/Contents/")[0], project], check=True, timeout=30, capture_output=True)
+        except subprocess.SubprocessError as error:
+            raise ByHand("PrusaSlicer 2.9 did not take the file.") from error
+        return {"shown": project, "started": started, "loading": True}
     if not available():
         raise ByHand("PrusaSlicer 3.0 cannot be started from here.")
     started = _window() is None
@@ -383,6 +476,52 @@ def create_project(
     run(arguments, output, 600)
 
 
+def _with_purge_volumes(lines: list[str]) -> list[str]:
+    """Fill in how much is purged at every change of toolhead, when the settings come without it.
+
+    For some printers 2.9 saves one 0 where a value for every pair of toolheads belongs, and then crashes on the first
+    colour change while it slices. PrusaSlicer's own window fills it in the same way: the purge volume of the printer,
+    times the share of the filament that comes in, and nothing for a toolhead after itself.
+    """
+    told = {key: value for key, _, value in (line.partition(" = ") for line in lines)}
+    tools = len(told.get("nozzle_diameter", "").split(","))
+    if tools < 2 or len(told.get("wiping_volumes_matrix", "").split(",")) == tools * tools:
+        return lines
+    try:
+        volume = float(told.get("multimaterial_purging", "140"))
+        shares = [float(v.strip().rstrip("%")) / 100 for v in told.get("filament_purge_multiplier", "").split(",") if v.strip()] or [1.0]
+    except ValueError:
+        volume, shares = 140.0, [1.0]
+    shares = (shares + [shares[-1]] * tools)[:tools]
+    row = "wiping_volumes_matrix = " + ",".join(f"{0 if a == b else volume * shares[b]:g}" for a in range(tools) for b in range(tools))
+    return [line for line in lines if not line.startswith("wiping_volumes_matrix = ")] + [row]
+
+
+def create_project2(mesh: str, output: str, printer: str, print_profile: str, material: str, scale: float = 1.0) -> None:
+    """A project for PrusaSlicer 2.9. On the command line 2.9 writes the model without the printer settings, so those are
+    asked separately and put into the file: that is what makes it a project."""
+    with tempfile.TemporaryDirectory() as folder:
+        settings, bare = os.path.join(folder, "settings.ini"), os.path.join(folder, "bare.3mf")
+        run(["--printer-profile", printer, "--print-profile", print_profile, "--material-profile", material], settings, 120, 2, "--save")
+        with open(settings, encoding="utf-8") as f:
+            lines = _with_purge_volumes([line.rstrip("\n") for line in f if line.strip()])
+        corners = [tuple(float(v) for v in corner.split("x")) for line in lines if line.startswith("bed_shape = ")
+                   for corner in line.split(" = ", 1)[1].split(",") if "x" in corner]
+        arguments = [mesh, "--export-3mf"]
+        if corners:
+            xs, ys = [c[0] for c in corners], [c[1] for c in corners]
+            arguments += ["--center", f"{(min(xs) + max(xs)) / 2:g},{(min(ys) + max(ys)) / 2:g}"]
+        if scale != 1.0:
+            arguments += ["--scale", str(scale)]
+        run(arguments, bare, 600, 2)
+        text = "\n".join("; " + (line[2:] if line.startswith("# ") else line) for line in lines) + "\n"
+        with zipfile.ZipFile(bare, "a", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("Metadata/Slic3r_PE.config", text)
+        if os.path.lexists(output):
+            raise SlicerError(f"{output} exists already.")
+        shutil.move(bare, output)
+
+
 def _slice(project: str, target: str, as_placed: bool = False) -> None:
     """G-code of a project with its objects where the file has them, as PrusaSlicer's window slices it: the command line
     would otherwise put a floating or sunk object on the bed, and the heights would be others.
@@ -390,12 +529,13 @@ def _slice(project: str, target: str, as_placed: bool = False) -> None:
     With ``as_placed`` it is never put on the bed: a colour change stays at its height, and so it would come at another
     place of the model."""
     arguments = [project, "--binary-gcode=0", "--export-gcode"]
+    own = () if generation_of(project) == 3 else (2,)  # a 2.x project is sliced by PrusaSlicer 2.9
     try:
-        run([*arguments, "--no-ensure-on-bed"], target, 3600)
+        run([*arguments, "--no-ensure-on-bed"], target, 3600, *own)
     except SlicerError as error:
         if as_placed or "outside of the print volume" not in str(error):
             raise
-        run(arguments, target, 3600)  # everything is under the bed; this sliced before, and there is nothing to change at
+        run(arguments, target, 3600, *own)  # everything is under the bed; this sliced before, and there is nothing to change at
 
 
 class _ColourChanges:
