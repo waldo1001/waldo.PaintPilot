@@ -1,7 +1,7 @@
 ---
 issue: 107
 title: A Detailed job goes on as long as it sees new close-ups, and can always be finished
-status: approved
+status: built
 approved: 2027-01-02, by waldo in the chat with Claude, who asked "Do you approve spec 0107 as written?": "Yes, approve 0107"
 depends: []
 ---
@@ -134,3 +134,27 @@ Not tried: how often the real AI starts its close-ups late or makes them narrowe
 None.
 
 ## 11. Built
+
+2027-01-02, branch `spec/0107-a-detailed-job-does-not-stop-too-early`. Built as section 5 says.
+
+**Red.** Nine tests failed before the code was written, in `tests/test_chat.py` and `tests/test_parts.py` (9 failed, 134 passed): the four new tests in `test_chat.py`, `test_no_progress_ends_it`, `test_go_on_while_close_ups_are_left`, and in `test_parts.py` `test_a_new_tour_starts_at_zero`, `test_care_and_repainted` and `test_close_ups_count_what_is_new`.
+
+**Mutation.** With `left` None only without a tour, the two named tests failed, and `test_a_check_that_begins_late_goes_on` too (3 failed, 140 passed).
+
+**Smoke (section 8).** `tools/smoke.py` is ok. A page in headless Chromium, on the made-up `head` of `tests/scenes.py`, with a stand-in for Claude Code that calls the real `inspect` once over MCP and then no more.
+At 1280 and 800 pixels wide: `Looked at 87% up close`, `Stopped with close-ups left.` and *Finish in detail*. Pressing the button showed the 6 close-ups that were left: `Looked at 97% up close`, without that line and without the button.
+
+**Checks on macOS.** `ruff check`, `check_text.py` and `check_specs.py` pass. `pytest -m "not slicer" -n auto`: 725 passed, 2 skipped.
+A run before that one had 724 passed and 1 failed: numba stopped with `key already in dictionary` while it compiled `grain.py`, which this spec does not change. The file alone (13 passed) and the next full run passed.
+
+**After the merge of `origin/main` 787ff1d (spec 0108).** One conflict, in `CHANGELOG.md`: both lines are kept. On the merged code, on macOS: `ruff check`, `check_text.py`, `check_specs.py` and `tools/smoke.py` pass; `pytest -m "not slicer" -n auto`: 740 passed, 2 skipped.
+The totals above are from before that merge. The page of section 8 was not run again.
+A temporary test, not kept, ran three of the new chat tests on a project of PrusaSlicer 2.9: they passed, and opening it set the count of close-ups back to 0.
+
+**Choices and deviations.** None from section 5. A tour without any stop still gives `left` 0, as section 5 says; no test has such a tour.
+
+**Not tested.**
+
+- The real Claude Code: how often it starts its close-ups late or makes them narrower.
+- The models and the table of section 4 were not run again one by one.
+- Windows and Linux: left to CI. PrusaSlicer: the tests marked `slicer` were not run.

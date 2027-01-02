@@ -560,6 +560,7 @@ class PartTools:
                 small = self.picture(view, grid=False).resize((520, 520), Image.Resampling.LANCZOS)
                 pictures.append(views.draw_numbers(small, [(24, 16, view)]))
                 rows.append({"stop": i, "view": view, "azimuth": round(stop["azimuth"], 1), "elevation": round(stop["elevation"], 1)})
+                self.close_ups += i not in self.toured
                 self.toured.add(i)
             if left and len(self.toured) == len(stops):
                 self.shown_at = (self._place(), self.operations)
@@ -578,8 +579,10 @@ class PartTools:
         """What a detailed job is measured by: what was looked at up close, and what has no paint."""
         with self.lock:
             bare = next((row["percent"] for row in self.stats()["colors"] if row["color"] == 0), 0.0)
-            left = None if self.tour is None else len(self.tour[1]) - len(self.toured)
-            return {"looked": self.looked_at(), "left": left, "bare": bare}
+            stops = None if self.tour is None else len(self.tour[1])
+            # None too while nothing of the tour was shown yet: a new check that has not begun says nothing about what is left.
+            left = None if stops is None or (stops and not self.toured) else stops - len(self.toured)
+            return {"looked": self.looked_at(), "left": left, "close_ups": self.close_ups, "bare": bare}
 
     def repainted(self, operation: int, colors: list[str], mixes: list[dict], later=()) -> float:
         """Share of the surface, 0 to 1, on triangles that are painted differently than after ``operation``."""

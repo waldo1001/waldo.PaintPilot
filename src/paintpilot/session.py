@@ -111,6 +111,7 @@ class Session(PartTools, Aftercare):
             self.extra_at: tuple | None = None  # the width and paint the other stops were planned for
             self.streaked = None
             self.toured: set[int] = set()
+            self.close_ups = 0  # how many inspect has shown since the model was opened; it never goes down
             self.shown_at = None
             self.banded = np.zeros(len(mesh.triangles), np.bool_)  # has several colours on purpose
             self.region_sets: dict[tuple[str, float], list[int]] = {}

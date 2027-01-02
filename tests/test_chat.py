@@ -781,7 +781,7 @@ def measuring(monkeypatch, app, *rows, also=None):
         asked.append((app.talk.busy, message["state"], message.get("step")))
         if also:
             also()
-        return {"looked": looked, "left": 0 if looked >= 95 else 100 - int(looked), "bare": bare}
+        return {"looked": looked, "left": 0 if looked >= 95 else 100 - int(looked), "close_ups": int(looked), "bare": bare}
 
     monkeypatch.setattr(app.session, "care", care, raising=False)
     return asked
@@ -896,13 +896,13 @@ def test_no_progress_ends_it(app, monkeypatch):
     measuring(monkeypatch, app, (40.0, 0.0), (40.5, 0.0))
     whole(app)
     answer = done(app)[1]
-    assert len(starts) == 2 and answer["looked"] == 40.5 and "limit" not in answer
+    assert len(starts) == 2 and answer["looked"] == 40.5 and answer["limit"] == "stuck"
 
 
 def test_all_looked_at_is_not_told_again(app, monkeypatch):
     """With left 0 there is nothing to go on with."""
     starts = painting(monkeypatch, app)
-    monkeypatch.setattr(app.session, "care", lambda: {"looked": 90.0, "left": 0, "bare": 0.0}, raising=False)
+    monkeypatch.setattr(app.session, "care", lambda: {"looked": 90.0, "left": 0, "close_ups": 0, "bare": 0.0}, raising=False)
     whole(app)
     assert done(app)[1]["looked"] == 90.0 and len(starts) == 2 and said(app, 1) == round_text(2, HALVES)
 
@@ -1159,12 +1159,13 @@ def test_the_check_and_the_names_run_once_after_all_rounds(app, monkeypatch):
 
 
 def test_go_on_while_close_ups_are_left():
-    care = {"looked": 97.0, "left": 20, "bare": 0.0}
+    care = {"looked": 97.0, "left": 20, "close_ups": 30, "bare": 0.0}
     called = {"find_half_painted"}
-    assert chats._still_open(care, 29, called, set()) == [looked_line(97)]
-    assert not chats._still_open(care, 20, called, set())
-    assert not chats._still_open({**care, "left": 0}, 29, called, set())
+    assert chats._still_open(care, 21, called, set()) == [looked_line(97)]
+    assert not chats._still_open(care, 30, called, set())
     assert chats._still_open(care, None, called, set()) == [looked_line(97)]
+    assert chats._still_open({**care, "left": None}, 30, called, set()) == [looked_line(97)]
+    assert not chats._still_open({**care, "left": 0}, 21, called, set())
 
 
 def test_a_round_that_cannot_be_followed_does_not_hang_the_chat(app, monkeypatch, tmp_path):
@@ -1238,6 +1239,73 @@ def test_every_run_is_tidied_away(app, monkeypatch):
     assert len(starts) == 3
     for process, _ in starts:
         assert process.errors_file.closed and not os.path.exists(process.told.name)
+
+
+# ------------------------------------------------------------ what counts as progress (spec 0107)
+
+
+def in_one_colour(app, tmp_path):
+    """Nothing is bare and the half painted parts were looked for, so only the close-ups can keep a job going."""
+    app.session.fill_all(1)
+    (tmp_path / "told.jsonl.all").write_text("call_find_half_painted", encoding="utf-8")
+
+
+def nothing(session):
+    pass
+
+
+def one_sheet(width_mm):
+    return lambda session: session.inspect(width_mm=width_mm)
+
+
+def all_close_ups(session):
+    while session.inspect()["left"]:
+        pass
+
+
+def test_a_check_that_has_not_begun_is_not_stuck(app, monkeypatch, tmp_path):
+    in_one_colour(app, tmp_path)
+    all_close_ups(app.session)
+    starts = painting(monkeypatch, app)
+    whole(app)
+    answer = done(app)[1]
+    assert len(starts) == 5 and answer["limit"] == "rounds" and answer["looked"] == 0
+
+
+def test_a_check_that_begins_late_goes_on(app, monkeypatch, tmp_path):
+    in_one_colour(app, tmp_path)
+    app.session.inspect(width_mm=5)
+    starts = painting(monkeypatch, app, nothing, nothing, one_sheet(5))
+    whole(app)
+    answer = done(app)[1]
+    assert len(starts) == 5 and answer["rounds"] == 5 and "limit" not in answer and answer["looked"] > 90
+
+
+def test_narrower_close_ups_are_progress(app, monkeypatch, tmp_path):
+    in_one_colour(app, tmp_path)
+    left = []  # after each round, read when the next one starts
+
+    def after(paint):
+        def paint_it(session):
+            left.append(session.care()["left"])
+            paint(session)
+
+        return paint_it
+
+    starts = painting(monkeypatch, app, one_sheet(5), after(one_sheet(3)), after(all_close_ups))
+    whole(app)
+    answer = done(app)[1]
+    assert len(starts) == 3 and "limit" not in answer and answer["looked"] > 90
+    assert left[1] > left[0]
+
+
+def test_a_job_that_is_stuck_can_be_gone_on_with(app, monkeypatch, tmp_path):
+    in_one_colour(app, tmp_path)
+    starts = painting(monkeypatch, app, one_sheet(5), nothing)
+    whole(app)
+    assert done(app)[1]["limit"] == "stuck" and len(starts) == 2
+    looked, told = pressed(app, starts)
+    assert len(looked) == 9 and chats.GO_ON_NOTE.split("{")[0] in told
 
 
 # ------------------------------------------------------------ going on after a limit (spec 0071)
@@ -1338,7 +1406,8 @@ def test_only_a_limit_is_gone_on_with(app, monkeypatch, tmp_path):
     paints = [part(0.6)]
     starts = painting(monkeypatch, app, lambda x: paints and paints[0](x))
     rows = [(10.0, 0.0)]
-    monkeypatch.setattr(app.session, "care", lambda: half_looked(app) or {"looked": rows[0][0], "left": 5, "bare": rows[0][1]})
+    monkeypatch.setattr(app.session, "care", lambda: half_looked(app) or {
+        "looked": rows[0][0], "left": 0 if rows[0][0] >= 95 else 5, "close_ups": 0, "bare": rows[0][1]})
 
     def job(how="break"):
         in_the_rounds(app, tmp_path, how)

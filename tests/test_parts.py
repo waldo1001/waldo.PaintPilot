@@ -163,14 +163,23 @@ def test_a_new_tour_starts_at_zero(string):
     assert s.care()["looked"] > 90 and s.care()["left"] == 0
     assert "image" not in s.inspect()
     s.begin_tour()
-    assert s.care() == {"looked": 0.0, "left": out["stops"], "bare": 100.0}
+    assert s.care() == {"looked": 0.0, "left": None, "close_ups": out["stops"], "bare": 100.0}
     assert "image" in s.inspect()
+    assert isinstance(s.care()["left"], int)
+
+
+def test_close_ups_count_what_is_new(string):
+    string.inspect()
+    shown = string.care()["close_ups"]
+    assert shown > 0
+    string.inspect(start=0)
+    assert string.care()["close_ups"] == shown
 
 
 def test_care_and_repainted(open_mesh):
     s = open_mesh(cube())
     before = {**s.moment(), "operation": s.operations}
-    assert s.care() == {"looked": 0.0, "left": None, "bare": pytest.approx(100.0, abs=0.1)}
+    assert s.care() == {"looked": 0.0, "left": None, "close_ups": 0, "bare": pytest.approx(100.0, abs=0.1)}
     top = s.mesh.centers[:, 2] > s.mesh.bounds[1][2] - 0.01
     s._commit("top", 2, [s.paint.fill_change(top, 2)])
     assert s.care()["bare"] == pytest.approx(83.3, abs=0.1)
