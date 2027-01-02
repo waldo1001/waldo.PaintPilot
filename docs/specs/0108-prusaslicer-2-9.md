@@ -2,7 +2,7 @@
 issue: 108
 title: PaintPilot also paints PrusaSlicer 2.9 projects, with colour changes only
 status: built
-approved: 2027-01-01 and 2027-01-02, by waldo in the chat with Claude. To the result of the investigation with the proposed design (2.9 beside 3.0, no mixes): "yes, write the design and implement it". To the proposal to bring it to public main by a pull request: "yes, port it onto origin/main and open a pull request". He said yes to the design, not to this text: this spec was written after the build, and the pull request is where he reads it
+approved: 2027-01-02, by waldo in the chat with Claude, after the pull request with this text was open: "yes, approve 0108 and have it reviewed". Before that he said yes to the design, on 2027-01-01: "yes, write the design and implement it", and to the pull request, on 2027-01-02: "yes, port it onto origin/main and open a pull request". The spec was written after the build
 depends: []
 ---
 
@@ -185,7 +185,6 @@ By Claude, not asked one by one. Each is open to a no in the review of the pull 
 
 ## 10. Left for the maintainer
 
-- Read this spec and say yes or no to it; the `approved` line says what he said yes to so far. The issue has no label `approved` yet.
 - Open a painted 2.9 project in the window of PrusaSlicer 2.9 and look at the colours; press *Open in PrusaSlicer* on a 2.x project.
 - A print.
 - Whether Windows and Linux get 2.9 too, and the row in `paintpilot check`.
