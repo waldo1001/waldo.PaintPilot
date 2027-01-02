@@ -1,11 +1,15 @@
+import heapq
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 import scenes
 from conftest import cube
 from skimage.measure import marching_cubes
 
-from paintpilot import tour
+from paintpilot import parts, tour
 from paintpilot.links import continuations
+from paintpilot.parts import NECK, Parts
 from paintpilot.session import PaintError
 
 
@@ -435,3 +439,101 @@ def test_a_place_in_plain_sight_keeps_its_view(string):
     view, _, _, _ = aim_at(s, front, roots=front)
     assert seen
     assert (s.cameras[view].azimuth, s.cameras[view].elevation) == (s.cameras[plain].azimuth, s.cameras[plain].elevation)
+
+
+def join_as_before(a, b, length, depth, size, smallest):
+    """``Parts._join`` as it was before issue 113, unchanged: it pushes every neighbour of the kept region again."""
+    near: list[dict | None] = [{} for _ in size]
+    size = size.tolist()
+    heap = []
+
+    def cost(i, j, l, d):
+        small = min(size[i], size[j])
+        # Tiny regions are noise: they join first, over their longest border.
+        if small < smallest:
+            return -1e3 - l
+        # A narrow neck between two bodies counts for more than a long shallow fold.
+        return d / l * (np.sqrt(4 * np.pi * small) / l) ** NECK if d > 0 else d / l
+
+    for i, j, l, d in zip(a.tolist(), b.tolist(), length.tolist(), depth.tolist()):
+        l = max(l, 1e-9)
+        near[i][j] = near[j][i] = (l, d)
+        heap.append((cost(i, j, l, d), i, j, l))
+    heapq.heapify(heap)
+    rows = []
+    level = -np.inf
+    while heap:
+        c, i, j, l = heapq.heappop(heap)
+        if near[i] is None or near[j] is None or near[i].get(j, (None,))[0] != l or c != cost(i, j, *near[i][j]):
+            continue
+        if len(near[i]) < len(near[j]):
+            i, j = j, i
+        level = max(level, c)
+        rows.append((level, i, j))
+        size[i] += size[j]
+        del near[i][j]
+        for k, (l2, d2) in near[j].items():
+            if k == i:
+                continue
+            l1, d1 = near[i].get(k, (0.0, 0.0))
+            near[i][k] = near[k][i] = (l1 + l2, d1 + d2)
+            del near[k][j]
+        near[j] = None
+        for k, (l1, d1) in near[i].items():
+            heapq.heappush(heap, (cost(i, k, l1, d1), i, k, l1))
+    return rows
+
+
+def graph(rng, real):
+    """Regions and their borders as ``Parts._join`` gets them. Unless ``real``, few values, so that many costs are equal."""
+    count = int(rng.integers(2, 40))
+    a, b = np.nonzero(np.triu(rng.random((count, count)) < rng.choice([0.05, 0.15, 0.4, 1.0]), 1))
+    if real:
+        length, depth = rng.random(len(a)) * 10, rng.normal(0, 3, len(a))
+        return a, b, length, depth, rng.random(count) * 10, 3.0
+    length = rng.choice([1.0, 2.0, 3.0], len(a))
+    depth = rng.choice([-2.0, -1.0, 0.0, 0.0, 1.0, 2.0], len(a))
+    size = rng.choice([1.0, 2.0, 3.0, 8.0], count, p=rng.dirichlet([1, 1, 1, 1]))
+    return a, b, length, depth, size, float(rng.choice([0.0, 2.0, 3.0, 10.0]))
+
+
+@pytest.mark.parametrize("real", [False, True])
+def test_the_joining_order_is_the_same_as_before_on_random_graphs(real):
+    rng = np.random.default_rng(113)
+    for n in range(3000):
+        g = graph(rng, real)
+        assert Parts._join(*g) == join_as_before(*g), f"graph {n}"
+
+
+@pytest.mark.parametrize("model", [*scenes.SCENES, "cube"])
+def test_the_joining_order_is_the_same_as_before_on_a_model(open_mesh, monkeypatch, model):
+    seen = []
+    join = Parts._join
+
+    def both(*g):
+        seen.append((join(*g), join_as_before(*g)))
+        return seen[-1][0]
+
+    monkeypatch.setattr(Parts, "_join", staticmethod(both))
+    s = open_mesh(cube(cells=24) if model == "cube" else scenes.make(model, voxel=0.4)[0])
+    s._parts("medium")
+    (new, before), = seen
+    assert len(new) > 10 and new == before
+
+
+def test_a_large_flat_grid_puts_few_entries_on_the_heap(open_mesh, monkeypatch):
+    """Issue 113: after every join all neighbours went on the heap again, millions of times with an unchanged cost."""
+    count = {"borders": 0, "pushed": 0}
+
+    def heapify(heap):
+        count["borders"] += len(heap)
+        heapq.heapify(heap)
+
+    def heappush(heap, entry):
+        count["pushed"] += 1
+        heapq.heappush(heap, entry)
+
+    monkeypatch.setattr(parts, "heapq", SimpleNamespace(heapify=heapify, heappush=heappush, heappop=heapq.heappop))
+    open_mesh(cube(cells=40))._parts("medium")
+    print(count)
+    assert count["borders"] > 1000 and count["pushed"] < 4 * count["borders"]

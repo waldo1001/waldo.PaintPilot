@@ -4,6 +4,8 @@ For users. The newest version is on top; the release page shows the same text.
 
 ## Unreleased
 
+- The first search for the parts of a large model with large flat faces takes much less time. The parts are the same as before.
+
 ## 0.3.0 (2027-01-02)
 
 - In a check of the whole model the AI no longer jumps over spots when it repairs something between two pages of a list.

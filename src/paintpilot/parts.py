@@ -136,29 +136,38 @@ class Parts:
 
         for i, j, l, d in zip(a.tolist(), b.tolist(), length.tolist(), depth.tolist()):
             l = max(l, 1e-9)
-            near[i][j] = near[j][i] = (l, d)
+            # The third value is the region named first in an entry of this pair that is on the heap with its current cost.
+            near[i][j] = near[j][i] = (l, d, i)
             heap.append((cost(i, j, l, d), i, j, l))
         heapq.heapify(heap)
         rows = []
         level = -np.inf
         while heap:
             c, i, j, l = heapq.heappop(heap)
-            if near[i] is None or near[j] is None or near[i].get(j, (None,))[0] != l or c != cost(i, j, *near[i][j]):
+            if near[i] is None or near[j] is None or near[i].get(j, (None,))[0] != l or c != cost(i, j, *near[i][j][:2]):
                 continue
             if len(near[i]) < len(near[j]):
                 i, j = j, i
             level = max(level, c)
             rows.append((level, i, j))
+            before = size[i]
             size[i] += size[j]
             del near[i][j]
-            for k, (l2, d2) in near[j].items():
+            gone = near[j]
+            for k, (l2, d2, _) in gone.items():
                 if k == i:
                     continue
-                l1, d1 = near[i].get(k, (0.0, 0.0))
-                near[i][k] = near[k][i] = (l1 + l2, d1 + d2)
+                l1, d1, _ = near[i].get(k, (0.0, 0.0, i))
+                near[i][k] = near[k][i] = (l1 + l2, d1 + d2, i)
                 del near[k][j]
             near[j] = None
-            for k, (l1, d1) in near[i].items():
+            for k, (l1, d1, first) in near[i].items():
+                # Nothing to push when the border is as it was, the smaller of the two sizes too (so the cost is the same),
+                # and the entry on the heap does not come after the new one: at equal cost the two numbers decide.
+                # Without this a large flat face takes minutes: it has hundreds of neighbours and grows again and again.
+                if k not in gone and size[k] <= before and first <= i:
+                    continue
+                near[i][k] = near[k][i] = (l1, d1, i)
                 heapq.heappush(heap, (cost(i, k, l1, d1), i, k, l1))
         return rows
 
