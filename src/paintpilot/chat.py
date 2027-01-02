@@ -124,10 +124,10 @@ def _good(result: dict | None) -> bool:
     return result is not None and not result.get("is_error")
 
 
-def _still_open(care: dict, left_before: int | None, called: set, told: set) -> list[str]:
+def _still_open(care: dict, shown_before: int | None, called: set, told: set) -> list[str]:
     """What the next round of a job for the whole model has to do. ``told`` keeps what is said only once."""
     lines = []
-    if care["left"] != 0 and (left_before is None or care["left"] is None or care["left"] < left_before):
+    if care["left"] != 0 and (shown_before is None or care["left"] is None or care["close_ups"] > shown_before):
         lines.append(f"You looked at {care['looked']:.0f}% of the surface up close. Go on with inspect until left is 0, and repair what you see.")
     if care["bare"] > BARE and "bare" not in told:
         told.add("bare")
@@ -477,7 +477,7 @@ class Chat:
         last good round, and what the answer tells about the rounds."""
         head = f"[{DETAILED_NOTE} {WHOLE_NOTE if whole else THING_NOTE}]\n"
         tells, told, entire = {"rounds": 1}, set(), False
-        left_before = None  # the close-ups that were left after the round before
+        shown_before = None  # how many close-ups were shown by the end of the round before
         try:
             if not whole and self.session.operations <= before["operation"]:
                 return process, result, tells  # a question or a plan
@@ -486,9 +486,11 @@ class Chat:
                 number = tells["rounds"] + 1
                 if entire:
                     care = self._measure(answer, tells)
-                    lines = _still_open(care, left_before, called, told)
-                    left_before = care["left"]
+                    lines = _still_open(care, shown_before, called, told)
+                    shown_before = care["close_ups"]
                     if not lines:
+                        if care["left"] != 0:
+                            tells["limit"] = "stuck"
                         break
                     if number > 1 + ROUNDS:
                         tells["limit"] = "rounds"

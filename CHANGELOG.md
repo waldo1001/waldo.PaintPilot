@@ -4,6 +4,7 @@ For users. The newest version is on top; the release page shows the same text.
 
 ## Unreleased
 
+- A Detailed job no longer stops too early when the AI starts its close-ups late or makes them narrower. When it does stop with close-ups left, the page says so and offers *Finish in detail*.
 - A check of the whole model also goes through loose areas of 5 to 150 mm2, which were too large for the clean-up and too small to stand out.
 - Colour mixes that nothing uses can be removed: ask in the chat, or use *Remove unused mixes* in the Print tab. Undo brings them back. A mix that is the toolhead of an object, a part or a print setting stays.
 - The AI now also finds a part with another colour on a side that is hard to see, such as the back of a belt, and gets a picture from the direction that shows most of it.

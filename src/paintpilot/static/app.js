@@ -778,6 +778,7 @@ const withSwatches = (text) => text.split(/(#[0-9a-fA-F]{6}\b)/).flatMap((t, i) 
 const LIMITS = {
   rounds: 'Stopped after 5 rounds.',
   time: 'Stopped after 20 minutes.',
+  stuck: 'Stopped with close-ups left.',
   trouble: 'Claude Code stopped in the last round. What was painted is there.',
 };
 
